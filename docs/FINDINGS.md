@@ -427,6 +427,45 @@ There is no second Linux PS4 (the base console is on fw 13.52), so the HP Victus
 - **Ternary "both channels" hypothesis (Scott).** Neither confirmed nor refuted. PQ2_0 responded like q8_0 (+4%), and this knob didn't move the 4-bit formats either.
 - **GB/s caveat.** Whole-file GB/s (model size × tok/s) is only a proxy: gemma-E2B's per-layer embeddings inflate it to ~104, and 0.6B is not matvec-only. Use §2i's per-kernel GB/s, which comes from the perf logger, for format comparisons.
 
+## 2k. Wide-load q4_K shader: slower. Q4_0 files: faster (2026-11-28, kernel #4)
+
+**Wide-load shader.** `prof/q4w/mul_mat_vec_q4_k.comp` (diff: `prof/q4w/q4k-wide-244640b.patch`) uses 8 threads per 144-byte superblock instead of 16.
+- Each thread makes two 16-byte loads (`block_q4_K_packed128`: header + 16 qs bytes).
+- All rows' loads are issued before any math.
+- Output was checked against the CPU on the Victus 4070 first.
+- On thebe it was built as `~/llama.cpp-q4w`, a copy of `~/llama.cpp-rm` with only this shader swapped, using `prof/q4w/q4w-run.sh`.
+- Test model: Qwen3-4B Q4_K_M, tg64, `-fa 0`, `-r 3`. Stddev was ≤ 0.006 tok/s on every run.
+
+| RM_KQ | stock tok/s | wide tok/s | wide vs stock |
+|---|---|---|---|
+| 2 | 21.91 | 17.89 | −18% |
+| **4** (default) | 22.51 | 19.55 | −13% |
+| 8 | 22.90 | 21.23 | −7% |
+
+- **Correctness.** The greedy 32-token text is byte-identical to stock at all three RM_KQ values.
+- **Hangs.** None: the hang counter read 59 at the start and 59 at the end. The 59 earlier ring timeouts came from the other session's health check, which ran without the ps4 ICD.
+- **Reading.** The wide shader loses most where there are the fewest rows per workgroup, and gets closest to stock at RM_KQ=8.
+  That fits a latency-hiding problem on GCN: the GPU needs more threads and wavefronts in flight, not fewer, wider loads per thread.
+  Halving the threads per superblock halves the memory parallelism, and the wider loads don't make up for it.
+  The §2j guess ("narrow 32-bit loads per thread") is therefore **refuted** as the main cause. The stock 16-thread layout is the better one on gfx7.
+  Not kept. The patch stays in `prof/q4w/` for the record.
+
+**Q4_0 instead of Q4_K_M (same tok/s test, stock `~/llama.cpp-rm`, RM_STDQ=2 default).** Each file has a `LICENSE_RECEIPT.txt` (from `prof/q4w/fetch-q4_0.sh`; anonymous download, Apache-2.0, sha256 checked against the LFS oid).
+
+| Model | Q4_0 tok/s | compared with | change |
+|---|---|---|---|
+| Qwen3-4B | **28.63** | Q4_K_M 22.51 | **+27%** |
+| gemma-4-E2B-it | 37.57 | IQ4_XS 34.7 (§2j) | +8% |
+| Qwen3-0.6B | 111.6 | q8_0 107.1 (§2j) | +4% |
+| Qwen3.5-4B | 24.44 | (no Q4_K run yet) | — |
+
+- **Conclusion.** For 4-bit weights on the PS4 GPU, the format matters more than the shader. Q4_0's simple 18-byte blocks (one f16 scale, no sub-block scale decode) beat Q4_K_M by 27% on the same model, at the cost of some quality.
+- **Recommendation.** Use Q4_0 for micro models on thebe when speed matters. Check quality per model before switching a served model.
+- **Caveats.**
+  - These are tg64 numbers only; pp was not measured.
+  - The Qwen3.5-4B Q4_0 file came from an earlier fetch (`unsloth/Qwen3.5-4B-GGUF@e87f1764`, sha256 298fcb5f…). Its `LICENSE_RECEIPT.txt` and upstream licence copy are present (Apache-2.0 per the card).
+  - The 0.6B model is not matvec-bound, so its comparison says little about the format.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -454,3 +493,4 @@ requires typing `YES`, so reboots don't wipe the install.
    ✅ Stand-in done with the Victus as the second node (§2h): Phi-4 14B at 5.97 tok/s. ❌ Qwen3-14B Q4_K_M DeviceLost at load.
    **Shelved 2026-11-27 (Scott): not worth it.** A split adds memory, not speed. Ten Pros could hold a 70B Q4, but at
    an estimated ~0.8 tok/s. Focus moves to making micro models (≤ ~4 GiB, fully on one console's GPU) faster.
+7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +27% faster than Q4_K_M on Qwen3-4B; prefer Q4_0 for speed.
