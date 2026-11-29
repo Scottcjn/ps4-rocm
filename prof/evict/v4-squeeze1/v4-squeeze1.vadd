@@ -1,0 +1,64 @@
+== t_vaddloop 160 250 rc=1 (124=timeout) trouble-count before=0 after=11 log=logs/t_vaddloop.log
+rep 0: 10.96 ms 18.38 GB/s mismatches 0 evicted_ms 0
+rep 1: 10.91 ms 18.45 GB/s mismatches 0 evicted_ms 0
+rep 2: 10.87 ms 18.51 GB/s mismatches 0 evicted_ms 0
+rep 3: 10.94 ms 18.40 GB/s mismatches 0 evicted_ms 0
+rep 4: 10.81 ms 18.62 GB/s mismatches 0 evicted_ms 0
+rep 5: 10.84 ms 18.58 GB/s mismatches 0 evicted_ms 0
+rep 6: 10.75 ms 18.72 GB/s mismatches 0 evicted_ms 0
+rep 7: 10.93 ms 18.42 GB/s mismatches 0 evicted_ms 0
+RESULT PASS vaddloop n=16777216 reps=8 final_evicted_ms=0
+rep 0: 10.96 ms 18.37 GB/s mismatches 0 evicted_ms 64
+rep 1: 10.94 ms 18.41 GB/s mismatches 0 evicted_ms 64
+rep 2: 10.91 ms 18.46 GB/s mismatches 0 evicted_ms 64
+rep 3: 10.97 ms 18.36 GB/s mismatches 0 evicted_ms 64
+rep 4: 10.93 ms 18.42 GB/s mismatches 0 evicted_ms 64
+rep 5: 10.94 ms 18.40 GB/s mismatches 0 evicted_ms 64
+rep 6: 10.96 ms 18.37 GB/s mismatches 0 evicted_ms 64
+rep 7: 10.98 ms 18.34 GB/s mismatches 0 evicted_ms 64
+rep 8: 10.94 ms 18.41 GB/s mismatches 0 evicted_ms 64
+rep 9: 10.98 ms 18.34 GB/s mismatches 0 evicted_ms 64
+rep 10: 11.02 ms 18.26 GB/s mismatches 0 evicted_ms 64
+rep 11: 11.25 ms 17.90 GB/s mismatches 0 evicted_ms 128
+rep 12: 11.11 ms 18.13 GB/s mismatches 0 evicted_ms 160
+rep 13: 11.25 ms 17.89 GB/s mismatches 0 evicted_ms 160
+rep 14: 11.22 ms 17.94 GB/s mismatches 0 evicted_ms 160
+rep 15: 10.85 ms 18.55 GB/s mismatches 0 evicted_ms 160
+rep 16: 11.09 ms 18.15 GB/s mismatches 0 evicted_ms 160
+rep 17: 11.07 ms 18.19 GB/s mismatches 0 evicted_ms 160
+rep 18: 11.74 ms 17.14 GB/s mismatches 0 evicted_ms 160
+rep 19: 11.98 ms 16.81 GB/s mismatches 0 evicted_ms 160
+rep 20: 11.62 ms 17.33 GB/s mismatches 0 evicted_ms 160
+pm4: error: fence 22 not reached after 20000 ms (last retired 21, rptr 231, wptr 242)
+RESULT FAIL tests/common.h:34: pm4_wait(ctx, f, WAIT_MS) -> timeout
+-- new kernel lines:
+Nov 28 02:42:01 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State
+Nov 28 02:42:01 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State Completed
+Nov 28 02:42:01 thebe kernel: amdgpu 0000:00:01.0: [drm] AMDGPU device coredump file has been created
+Nov 28 02:42:01 thebe kernel: amdgpu 0000:00:01.0: [drm] Check your /sys/class/drm/card0/device/devcoredump/data
+Nov 28 02:42:01 thebe kernel: amdgpu 0000:00:01.0: ring comp_1.0.0 timeout, but soft recovered
+Nov 28 02:42:03 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State
+Nov 28 02:42:03 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State Completed
+Nov 28 02:42:03 thebe kernel: amdgpu 0000:00:01.0: [drm] AMDGPU device coredump file has been created
+Nov 28 02:42:03 thebe kernel: amdgpu 0000:00:01.0: [drm] Check your /sys/class/drm/card0/device/devcoredump/data
+Nov 28 02:42:03 thebe kernel: amdgpu 0000:00:01.0: ring comp_1.0.0 timeout, but soft recovered
+Nov 28 02:42:05 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State
+Nov 28 02:42:05 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State Completed
+Nov 28 02:42:05 thebe kernel: amdgpu 0000:00:01.0: [drm] AMDGPU device coredump file has been created
+Nov 28 02:42:05 thebe kernel: amdgpu 0000:00:01.0: [drm] Check your /sys/class/drm/card0/device/devcoredump/data
+Nov 28 02:42:05 thebe kernel: amdgpu 0000:00:01.0: ring comp_1.0.0 timeout, but soft recovered
+Nov 28 02:42:07 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State
+Nov 28 02:42:07 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State Completed
+Nov 28 02:42:07 thebe kernel: amdgpu 0000:00:01.0: [drm] AMDGPU device coredump file has been created
+Nov 28 02:42:07 thebe kernel: amdgpu 0000:00:01.0: [drm] Check your /sys/class/drm/card0/device/devcoredump/data
+Nov 28 02:42:07 thebe kernel: amdgpu 0000:00:01.0: ring comp_1.0.0 timeout, but soft recovered
+Nov 28 02:42:09 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State
+Nov 28 02:42:09 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State Completed
+Nov 28 02:42:09 thebe kernel: amdgpu 0000:00:01.0: [drm] AMDGPU device coredump file has been created
+Nov 28 02:42:09 thebe kernel: amdgpu 0000:00:01.0: [drm] Check your /sys/class/drm/card0/device/devcoredump/data
+Nov 28 02:42:09 thebe kernel: amdgpu 0000:00:01.0: ring comp_1.0.0 timeout, but soft recovered
+Nov 28 02:42:11 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State
+Nov 28 02:42:11 thebe kernel: amdgpu 0000:00:01.0: Dumping IP State Completed
+Nov 28 02:42:11 thebe kernel: amdgpu 0000:00:01.0: [drm] AMDGPU device coredump file has been created
+Nov 28 02:42:11 thebe kernel: amdgpu 0000:00:01.0: [drm] Check your /sys/class/drm/card0/device/devcoredump/data
+Nov 28 02:42:11 thebe kernel: amdgpu 0000:00:01.0: ring comp_1.0.0 timeout, but soft recovered

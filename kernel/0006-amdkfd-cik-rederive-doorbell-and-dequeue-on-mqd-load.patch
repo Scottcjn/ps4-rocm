@@ -1,0 +1,25 @@
+diff --git a/drivers/gpu/drm/amd/amdkfd/kfd_mqd_manager_cik.c b/drivers/gpu/drm/amd/amdkfd/kfd_mqd_manager_cik.c
+index bb70e57ae..f24fd3ad6 100644
+--- a/drivers/gpu/drm/amd/amdkfd/kfd_mqd_manager_cik.c
++++ b/drivers/gpu/drm/amd/amdkfd/kfd_mqd_manager_cik.c
+@@ -163,6 +163,20 @@ static int load_mqd(struct mqd_manager *mm, void *mqd, uint32_t pipe_id,
+ 	/* AQL write pointer counts in 64B packets, PM4/CP counts in dwords. */
+ 	uint32_t wptr_shift = (p->format == KFD_QUEUE_FORMAT_AQL ? 4 : 0);
+ 	uint32_t wptr_mask = (uint32_t)((p->queue_size / 4) - 1);
++	struct cik_mqd *m = get_mqd(mqd);
++
++	/* The gfx7 MEC writes the live HQD back into the MQD when a queue is
++	 * dequeued. kgd_hqd_destroy() clears CP_HQD_PQ_DOORBELL_CONTROL and
++	 * sets CP_HQD_DEQUEUE_REQUEST before that write-back, so after an
++	 * eviction the MQD holds doorbell offset 0 and a latched dequeue
++	 * request. Reloading it (restore_process_queues_nocpsch) brings the
++	 * queue back ACTIVE but deaf to its doorbell. Seen on PS4 Gladius:
++	 * DB_CTL 0x40000000 / DEQUEUE_REQUEST 1 after restore, vs 0xc0003000 / 0
++	 * on a fresh queue. Re-derive both; the saved RPTR is kept, so the
++	 * queue resumes where it stopped. No-op for a freshly initialised MQD.
++	 */
++	m->cp_hqd_pq_doorbell_control = DOORBELL_OFFSET(p->doorbell_off);
++	m->cp_hqd_dequeue_request = 0;
+ 
+ 	return mm->dev->kfd2kgd->hqd_load(mm->dev->adev, mqd, pipe_id, queue_id,
+ 					  (uint32_t __user *)p->write_ptr,

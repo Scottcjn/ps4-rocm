@@ -1,0 +1,14 @@
+== 2026-11-28T21:48:35+00:00 #4 SMP PREEMPT_DYNAMIC Thu Nov 26 09:46:15 CST 2026 icd=/home/ps4/mesa-ps4/share/vulkan/icd.d/radeon_icd.x86_64.json host=1
+Mem:            7794        1797        1032           5        5271        5997
+gtt_used 8 MiB
+t_vaddloop pid 8263
+== 21:48:41 launching squeeze
+ggml_vulkan: Found 1 Vulkan devices:
+| model                          |       size |     params | backend    | ngl |  fa |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ---------: | --------------: | -------------------: |
+| qwen3 8B Q3_K - Small          |   3.51 GiB |     8.19 B | Vulkan     |  99 |   0 |       none |            tg16 |          9.43 ± 0.00 |
+
+build: 244640b (1)
+== 21:49:51 squeeze done rc=0
+== run.sh rc=0
+== 2026-11-28T21:49:57+00:00 done

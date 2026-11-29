@@ -318,7 +318,7 @@ Tally: 2 failures at < 500 MiB free, 1 pass at 3.8 GiB free.
   2. Compare `CP_HQD_PQ_RPTR` / `WPTR` / `ACTIVE` / `DOORBELL_CONTROL` with the MQD.
 - Candidate fix (`0006`): in gfx7 `kgd_hqd_destroy`, after the dequeue completes, read the HQD registers back into the MQD (as `kgd_hqd_dump` reads them). Then restore resumes from live state.
 
-**Until fixed:** run KFD/pm4bridge work with RAM free. Drop model page cache first. Don't run it right after big llama.cpp sessions.
+**Fixed by 0006, see §2l.** Before that fix: run KFD/pm4bridge work with RAM free. Drop model page cache first. Don't run it right after big llama.cpp sessions.
 
 ## 2h. Split across two machines: PS4 Pro + Victus over llama.cpp RPC (2026-11-26)
 
@@ -466,6 +466,34 @@ There is no second Linux PS4 (the base console is on fw 13.52), so the HP Victus
   - The Qwen3.5-4B Q4_0 file came from an earlier fetch (`unsloth/Qwen3.5-4B-GGUF@e87f1764`, sha256 298fcb5f…). Its `LICENSE_RECEIPT.txt` and upstream licence copy are present (Apache-2.0 per the card).
   - The 0.6B model is not matvec-bound, so its comparison says little about the format.
 
+## 2l. KFD queue survives evict/restore: fix 0006 (2026-11-28, kernel #4)
+
+**Cause of §2g's hang (found with root register reads, `tools/hqdscan.py`).** §2g guessed that the HQD state was never written back to the MQD. The opposite is true.
+- The gfx7 MEC **does** write the live HQD back into the MQD on dequeue.
+- But `kgd_hqd_destroy()` has already cleared `CP_HQD_PQ_DOORBELL_CONTROL` and set `CP_HQD_DEQUEUE_REQUEST` by then. So the saved MQD holds doorbell offset 0 and a latched dequeue request.
+- `restore_process_queues_nocpsch` reloads that MQD. The queue comes back `ACTIVE=1` but deaf to its doorbell (DB_CTL `0x40000000`, DEQUEUE_REQUEST 1; a fresh queue has `0xc0003000` / 0). That matches §2g's `rptr 11, wptr 22`.
+
+**Fix.** `kernel/0006-amdkfd-cik-rederive-doorbell-and-dequeue-on-mqd-load.patch`: `load_mqd()` in `kfd_mqd_manager_cik.c` re-derives the doorbell control from the queue's doorbell offset and clears the dequeue request before loading.
+- The saved RPTR is kept, so the queue resumes where it stopped.
+- It is a no-op for a freshly initialised MQD.
+- `kernel/build-kfd-kernel.sh` applies `0*.patch`, so it is included in kernel #4.
+
+**Test.** `prof/evict/evict.sh` loops `t_vaddloop` (`prof/evict/t_vaddloop.c`: t_vadd, 3 × 64 MiB GTT, prints KFD's `evicted_ms` every rep).
+- 4 s in, it loads Qwen3-8B Q3_K_S on Vulkan (`-ngl 99 -lm none`) to squeeze GTT and force an eviction.
+- `hqdscan.py watch <pid>` records the HQD registers every 0.25 s.
+- Evidence per run is in `prof/evict/v4-squeeze{1,2}/`. The kernel logs are trimmed, with firewall lines removed. The full squeeze1 log is still on thebe (`~/benchlogs/evict/`).
+
+| Run | Vulkan driver | Evictions (evicted_ms) | Result |
+|---|---|---|---|
+| v3, no fix (§2g) | — | 0 → 64 | queue dead after the first eviction |
+| v4-squeeze1 (02:41) | **stock system Mesa** (env missing) | 0 → 64 → 128 → 160 | reps 0–20 bit-exact through 3 evictions, then fence 22 timed out |
+| v4-squeeze2 (21:48) | ps4 Mesa ICD + `GGML_VK_PREFER_HOST_MEMORY=1` | 0 → 8 | **PASS 160/160 bit-exact**, ~18 GB/s throughout |
+
+- **squeeze1 is not a clean result.** Without the ps4 ICD, stock Mesa wedged ring `comp_1.0.0` by itself: "timeout, but soft recovered" every ~2 s from 02:41:51, 368 times in all, with a devcoredump naming llama-bench. The KFD queue stalled while that was happening. Most likely collateral, but not proven.
+- **squeeze2 registers at the eviction (t = 9.6 s).** The reloaded KFD queue reads `DB_CTL=0x40003000`: enabled, **offset 0x3000 kept**, hit bit not yet set. Then RPTR advances `e7 → f2` and DB_CTL returns to `0xc0003000`. Without the fix, offset 0 would have been written.
+- **squeeze2 side effects.** GTT peaked at 3647 / 3896 MiB. There were 0 ring timeouts in the window and the trouble count stayed at 59. The only kernel message was the "FW bug: No PASID in KFD interrupt" WARN, which shows up on every boot. llama-bench ran at 9.43 tok/s.
+- **Not yet covered.** These are two runs with four evictions in all. Only one eviction happened under clean conditions, and there has been no long soak test. The §2g workaround (drop page cache first) is no longer required, but it is still the safer habit until a soak run.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -485,7 +513,7 @@ requires typing `YES`, so reboots don't wipe the install.
 3. ROCr user space: ✅ `hsa_init` sees gfx701. ❌ Stock ROCr can't dispatch, because the MEC firmware has no AQL (§2c).
    ✅ pm4bridge dispatches clang kernels on PM4 queues instead (§2d), re-verified 2026-11-26 (§2g).
    Open: a HIP-like front end over pm4bridge.
-3b. **Fix the KFD queue hang under memory pressure (§2g)**: reproduce once, then trace evict/restore on no-HWS gfx7.
+3b. ~~Fix the KFD queue hang under memory pressure (§2g)~~ ✅ fix 0006 (§2l): the queue survives evict/restore, 160/160 bit-exact. Open: a long soak run.
 3c. Explain the pp128 drop on the KFD kernel (1164 → 790, §2); tg is unchanged.
 4. Benchmarks: Linux Vulkan vs Garlic on the same Pro, same model.
 5. Expose the Pro's packed FP16 to RADV/LLVM.

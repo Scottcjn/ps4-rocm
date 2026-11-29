@@ -1,0 +1,230 @@
+== t_vaddloop 160 250 rc=0 (124=timeout) trouble-count before=59 after=59 log=logs/t_vaddloop.log
+rep 0: 10.96 ms 18.38 GB/s mismatches 0 evicted_ms 0
+rep 1: 10.91 ms 18.45 GB/s mismatches 0 evicted_ms 0
+rep 2: 10.87 ms 18.51 GB/s mismatches 0 evicted_ms 0
+rep 3: 10.94 ms 18.40 GB/s mismatches 0 evicted_ms 0
+rep 4: 10.81 ms 18.62 GB/s mismatches 0 evicted_ms 0
+rep 5: 10.84 ms 18.58 GB/s mismatches 0 evicted_ms 0
+rep 6: 10.75 ms 18.72 GB/s mismatches 0 evicted_ms 0
+rep 7: 10.93 ms 18.42 GB/s mismatches 0 evicted_ms 0
+RESULT PASS vaddloop n=16777216 reps=8 final_evicted_ms=0
+rep 0: 10.96 ms 18.37 GB/s mismatches 0 evicted_ms 64
+rep 1: 10.94 ms 18.41 GB/s mismatches 0 evicted_ms 64
+rep 2: 10.91 ms 18.46 GB/s mismatches 0 evicted_ms 64
+rep 3: 10.97 ms 18.36 GB/s mismatches 0 evicted_ms 64
+rep 4: 10.93 ms 18.42 GB/s mismatches 0 evicted_ms 64
+rep 5: 10.94 ms 18.40 GB/s mismatches 0 evicted_ms 64
+rep 6: 10.96 ms 18.37 GB/s mismatches 0 evicted_ms 64
+rep 7: 10.98 ms 18.34 GB/s mismatches 0 evicted_ms 64
+rep 8: 10.94 ms 18.41 GB/s mismatches 0 evicted_ms 64
+rep 9: 10.98 ms 18.34 GB/s mismatches 0 evicted_ms 64
+rep 10: 11.02 ms 18.26 GB/s mismatches 0 evicted_ms 64
+rep 11: 11.25 ms 17.90 GB/s mismatches 0 evicted_ms 128
+rep 12: 11.11 ms 18.13 GB/s mismatches 0 evicted_ms 160
+rep 13: 11.25 ms 17.89 GB/s mismatches 0 evicted_ms 160
+rep 14: 11.22 ms 17.94 GB/s mismatches 0 evicted_ms 160
+rep 15: 10.85 ms 18.55 GB/s mismatches 0 evicted_ms 160
+rep 16: 11.09 ms 18.15 GB/s mismatches 0 evicted_ms 160
+rep 17: 11.07 ms 18.19 GB/s mismatches 0 evicted_ms 160
+rep 18: 11.74 ms 17.14 GB/s mismatches 0 evicted_ms 160
+rep 19: 11.98 ms 16.81 GB/s mismatches 0 evicted_ms 160
+rep 20: 11.62 ms 17.33 GB/s mismatches 0 evicted_ms 160
+pm4: error: fence 22 not reached after 20000 ms (last retired 21, rptr 231, wptr 242)
+RESULT FAIL tests/common.h:34: pm4_wait(ctx, f, WAIT_MS) -> timeout
+rep 0: 10.98 ms 18.34 GB/s mismatches 0 evicted_ms 0
+rep 1: 11.08 ms 18.16 GB/s mismatches 0 evicted_ms 0
+rep 2: 11.07 ms 18.18 GB/s mismatches 0 evicted_ms 0
+rep 3: 11.09 ms 18.16 GB/s mismatches 0 evicted_ms 0
+RESULT PASS vaddloop n=16777216 reps=4 final_evicted_ms=0
+rep 0: 11.05 ms 18.22 GB/s mismatches 0 evicted_ms 0
+rep 1: 10.90 ms 18.47 GB/s mismatches 0 evicted_ms 0
+rep 2: 10.96 ms 18.38 GB/s mismatches 0 evicted_ms 0
+rep 3: 10.92 ms 18.44 GB/s mismatches 0 evicted_ms 0
+rep 4: 10.92 ms 18.44 GB/s mismatches 0 evicted_ms 0
+rep 5: 10.97 ms 18.36 GB/s mismatches 0 evicted_ms 0
+rep 6: 10.97 ms 18.35 GB/s mismatches 0 evicted_ms 0
+rep 7: 10.96 ms 18.36 GB/s mismatches 0 evicted_ms 0
+rep 8: 10.92 ms 18.43 GB/s mismatches 0 evicted_ms 0
+rep 9: 11.07 ms 18.19 GB/s mismatches 0 evicted_ms 0
+rep 10: 10.92 ms 18.44 GB/s mismatches 0 evicted_ms 0
+rep 11: 10.93 ms 18.42 GB/s mismatches 0 evicted_ms 0
+rep 12: 11.23 ms 17.93 GB/s mismatches 0 evicted_ms 0
+rep 13: 10.94 ms 18.39 GB/s mismatches 0 evicted_ms 0
+rep 14: 10.96 ms 18.36 GB/s mismatches 0 evicted_ms 0
+rep 15: 11.34 ms 17.76 GB/s mismatches 0 evicted_ms 0
+rep 16: 12.15 ms 16.56 GB/s mismatches 0 evicted_ms 0
+rep 17: 11.29 ms 17.83 GB/s mismatches 0 evicted_ms 0
+rep 18: 12.50 ms 16.10 GB/s mismatches 0 evicted_ms 0
+rep 19: 11.73 ms 17.17 GB/s mismatches 0 evicted_ms 0
+rep 20: 12.51 ms 16.10 GB/s mismatches 0 evicted_ms 0
+rep 21: 11.67 ms 17.25 GB/s mismatches 0 evicted_ms 8
+rep 22: 12.10 ms 16.64 GB/s mismatches 0 evicted_ms 8
+rep 23: 11.40 ms 17.66 GB/s mismatches 0 evicted_ms 8
+rep 24: 11.08 ms 18.17 GB/s mismatches 0 evicted_ms 8
+rep 25: 11.76 ms 17.12 GB/s mismatches 0 evicted_ms 8
+rep 26: 11.51 ms 17.49 GB/s mismatches 0 evicted_ms 8
+rep 27: 11.24 ms 17.91 GB/s mismatches 0 evicted_ms 8
+rep 28: 11.41 ms 17.64 GB/s mismatches 0 evicted_ms 8
+rep 29: 11.34 ms 17.76 GB/s mismatches 0 evicted_ms 8
+rep 30: 11.38 ms 17.70 GB/s mismatches 0 evicted_ms 8
+rep 31: 11.10 ms 18.14 GB/s mismatches 0 evicted_ms 8
+rep 32: 10.97 ms 18.36 GB/s mismatches 0 evicted_ms 8
+rep 33: 11.23 ms 17.92 GB/s mismatches 0 evicted_ms 8
+rep 34: 10.99 ms 18.31 GB/s mismatches 0 evicted_ms 8
+rep 35: 10.95 ms 18.38 GB/s mismatches 0 evicted_ms 8
+rep 36: 11.13 ms 18.09 GB/s mismatches 0 evicted_ms 8
+rep 37: 11.36 ms 17.73 GB/s mismatches 0 evicted_ms 8
+rep 38: 11.88 ms 16.95 GB/s mismatches 0 evicted_ms 8
+rep 39: 11.08 ms 18.18 GB/s mismatches 0 evicted_ms 8
+rep 40: 11.56 ms 17.42 GB/s mismatches 0 evicted_ms 8
+rep 41: 11.26 ms 17.88 GB/s mismatches 0 evicted_ms 8
+rep 42: 10.97 ms 18.34 GB/s mismatches 0 evicted_ms 8
+rep 43: 11.12 ms 18.10 GB/s mismatches 0 evicted_ms 8
+rep 44: 11.02 ms 18.27 GB/s mismatches 0 evicted_ms 8
+rep 45: 11.82 ms 17.04 GB/s mismatches 0 evicted_ms 8
+rep 46: 11.10 ms 18.14 GB/s mismatches 0 evicted_ms 8
+rep 47: 12.03 ms 16.73 GB/s mismatches 0 evicted_ms 8
+rep 48: 11.28 ms 17.85 GB/s mismatches 0 evicted_ms 8
+rep 49: 11.26 ms 17.88 GB/s mismatches 0 evicted_ms 8
+rep 50: 11.23 ms 17.92 GB/s mismatches 0 evicted_ms 8
+rep 51: 11.12 ms 18.11 GB/s mismatches 0 evicted_ms 8
+rep 52: 11.09 ms 18.15 GB/s mismatches 0 evicted_ms 8
+rep 53: 11.16 ms 18.04 GB/s mismatches 0 evicted_ms 8
+rep 54: 11.61 ms 17.34 GB/s mismatches 0 evicted_ms 8
+rep 55: 11.12 ms 18.10 GB/s mismatches 0 evicted_ms 8
+rep 56: 11.35 ms 17.74 GB/s mismatches 0 evicted_ms 8
+rep 57: 11.17 ms 18.03 GB/s mismatches 0 evicted_ms 8
+rep 58: 11.36 ms 17.73 GB/s mismatches 0 evicted_ms 8
+rep 59: 10.95 ms 18.39 GB/s mismatches 0 evicted_ms 8
+rep 60: 11.72 ms 17.17 GB/s mismatches 0 evicted_ms 8
+rep 61: 11.08 ms 18.16 GB/s mismatches 0 evicted_ms 8
+rep 62: 11.60 ms 17.35 GB/s mismatches 0 evicted_ms 8
+rep 63: 11.76 ms 17.12 GB/s mismatches 0 evicted_ms 8
+rep 64: 11.01 ms 18.28 GB/s mismatches 0 evicted_ms 8
+rep 65: 11.21 ms 17.97 GB/s mismatches 0 evicted_ms 8
+rep 66: 10.87 ms 18.52 GB/s mismatches 0 evicted_ms 8
+rep 67: 11.77 ms 17.11 GB/s mismatches 0 evicted_ms 8
+rep 68: 11.14 ms 18.07 GB/s mismatches 0 evicted_ms 8
+rep 69: 11.05 ms 18.22 GB/s mismatches 0 evicted_ms 8
+rep 70: 11.84 ms 17.00 GB/s mismatches 0 evicted_ms 8
+rep 71: 11.01 ms 18.29 GB/s mismatches 0 evicted_ms 8
+rep 72: 11.74 ms 17.15 GB/s mismatches 0 evicted_ms 8
+rep 73: 10.91 ms 18.46 GB/s mismatches 0 evicted_ms 8
+rep 74: 11.08 ms 18.16 GB/s mismatches 0 evicted_ms 8
+rep 75: 11.70 ms 17.21 GB/s mismatches 0 evicted_ms 8
+rep 76: 11.61 ms 17.34 GB/s mismatches 0 evicted_ms 8
+rep 77: 11.70 ms 17.20 GB/s mismatches 0 evicted_ms 8
+rep 78: 10.91 ms 18.46 GB/s mismatches 0 evicted_ms 8
+rep 79: 10.90 ms 18.47 GB/s mismatches 0 evicted_ms 8
+rep 80: 11.10 ms 18.13 GB/s mismatches 0 evicted_ms 8
+rep 81: 11.03 ms 18.26 GB/s mismatches 0 evicted_ms 8
+rep 82: 11.02 ms 18.27 GB/s mismatches 0 evicted_ms 8
+rep 83: 11.01 ms 18.28 GB/s mismatches 0 evicted_ms 8
+rep 84: 11.10 ms 18.14 GB/s mismatches 0 evicted_ms 8
+rep 85: 11.08 ms 18.16 GB/s mismatches 0 evicted_ms 8
+rep 86: 11.60 ms 17.36 GB/s mismatches 0 evicted_ms 8
+rep 87: 11.09 ms 18.16 GB/s mismatches 0 evicted_ms 8
+rep 88: 11.00 ms 18.30 GB/s mismatches 0 evicted_ms 8
+rep 89: 11.11 ms 18.12 GB/s mismatches 0 evicted_ms 8
+rep 90: 11.10 ms 18.14 GB/s mismatches 0 evicted_ms 8
+rep 91: 10.93 ms 18.42 GB/s mismatches 0 evicted_ms 8
+rep 92: 11.36 ms 17.73 GB/s mismatches 0 evicted_ms 8
+rep 93: 10.91 ms 18.45 GB/s mismatches 0 evicted_ms 8
+rep 94: 10.87 ms 18.51 GB/s mismatches 0 evicted_ms 8
+rep 95: 11.03 ms 18.25 GB/s mismatches 0 evicted_ms 8
+rep 96: 10.80 ms 18.64 GB/s mismatches 0 evicted_ms 8
+rep 97: 11.10 ms 18.14 GB/s mismatches 0 evicted_ms 8
+rep 98: 11.08 ms 18.17 GB/s mismatches 0 evicted_ms 8
+rep 99: 11.04 ms 18.24 GB/s mismatches 0 evicted_ms 8
+rep 100: 10.93 ms 18.43 GB/s mismatches 0 evicted_ms 8
+rep 101: 11.05 ms 18.21 GB/s mismatches 0 evicted_ms 8
+rep 102: 10.99 ms 18.32 GB/s mismatches 0 evicted_ms 8
+rep 103: 11.03 ms 18.25 GB/s mismatches 0 evicted_ms 8
+rep 104: 11.26 ms 17.87 GB/s mismatches 0 evicted_ms 8
+rep 105: 10.83 ms 18.60 GB/s mismatches 0 evicted_ms 8
+rep 106: 11.54 ms 17.45 GB/s mismatches 0 evicted_ms 8
+rep 107: 11.65 ms 17.28 GB/s mismatches 0 evicted_ms 8
+rep 108: 11.55 ms 17.43 GB/s mismatches 0 evicted_ms 8
+rep 109: 11.64 ms 17.30 GB/s mismatches 0 evicted_ms 8
+rep 110: 11.32 ms 17.78 GB/s mismatches 0 evicted_ms 8
+rep 111: 11.85 ms 16.99 GB/s mismatches 0 evicted_ms 8
+rep 112: 11.09 ms 18.16 GB/s mismatches 0 evicted_ms 8
+rep 113: 11.47 ms 17.55 GB/s mismatches 0 evicted_ms 8
+rep 114: 11.16 ms 18.05 GB/s mismatches 0 evicted_ms 8
+rep 115: 10.99 ms 18.31 GB/s mismatches 0 evicted_ms 8
+rep 116: 11.16 ms 18.03 GB/s mismatches 0 evicted_ms 8
+rep 117: 11.62 ms 17.32 GB/s mismatches 0 evicted_ms 8
+rep 118: 11.07 ms 18.19 GB/s mismatches 0 evicted_ms 8
+rep 119: 11.12 ms 18.11 GB/s mismatches 0 evicted_ms 8
+rep 120: 10.94 ms 18.40 GB/s mismatches 0 evicted_ms 8
+rep 121: 11.21 ms 17.97 GB/s mismatches 0 evicted_ms 8
+rep 122: 11.03 ms 18.25 GB/s mismatches 0 evicted_ms 8
+rep 123: 11.13 ms 18.09 GB/s mismatches 0 evicted_ms 8
+rep 124: 11.29 ms 17.83 GB/s mismatches 0 evicted_ms 8
+rep 125: 11.15 ms 18.05 GB/s mismatches 0 evicted_ms 8
+rep 126: 11.13 ms 18.09 GB/s mismatches 0 evicted_ms 8
+rep 127: 11.16 ms 18.04 GB/s mismatches 0 evicted_ms 8
+rep 128: 10.90 ms 18.48 GB/s mismatches 0 evicted_ms 8
+rep 129: 10.86 ms 18.54 GB/s mismatches 0 evicted_ms 8
+rep 130: 11.19 ms 18.00 GB/s mismatches 0 evicted_ms 8
+rep 131: 11.40 ms 17.66 GB/s mismatches 0 evicted_ms 8
+rep 132: 11.05 ms 18.22 GB/s mismatches 0 evicted_ms 8
+rep 133: 11.11 ms 18.13 GB/s mismatches 0 evicted_ms 8
+rep 134: 11.04 ms 18.24 GB/s mismatches 0 evicted_ms 8
+rep 135: 11.22 ms 17.94 GB/s mismatches 0 evicted_ms 8
+rep 136: 11.17 ms 18.02 GB/s mismatches 0 evicted_ms 8
+rep 137: 11.15 ms 18.05 GB/s mismatches 0 evicted_ms 8
+rep 138: 11.36 ms 17.72 GB/s mismatches 0 evicted_ms 8
+rep 139: 11.21 ms 17.97 GB/s mismatches 0 evicted_ms 8
+rep 140: 11.12 ms 18.10 GB/s mismatches 0 evicted_ms 8
+rep 141: 11.36 ms 17.72 GB/s mismatches 0 evicted_ms 8
+rep 142: 11.02 ms 18.27 GB/s mismatches 0 evicted_ms 8
+rep 143: 11.10 ms 18.14 GB/s mismatches 0 evicted_ms 8
+rep 144: 11.16 ms 18.04 GB/s mismatches 0 evicted_ms 8
+rep 145: 11.13 ms 18.08 GB/s mismatches 0 evicted_ms 8
+rep 146: 10.95 ms 18.38 GB/s mismatches 0 evicted_ms 8
+rep 147: 11.29 ms 17.83 GB/s mismatches 0 evicted_ms 8
+rep 148: 11.21 ms 17.96 GB/s mismatches 0 evicted_ms 8
+rep 149: 11.37 ms 17.71 GB/s mismatches 0 evicted_ms 8
+rep 150: 11.40 ms 17.66 GB/s mismatches 0 evicted_ms 8
+rep 151: 11.12 ms 18.10 GB/s mismatches 0 evicted_ms 8
+rep 152: 11.33 ms 17.78 GB/s mismatches 0 evicted_ms 8
+rep 153: 11.27 ms 17.87 GB/s mismatches 0 evicted_ms 8
+rep 154: 11.30 ms 17.82 GB/s mismatches 0 evicted_ms 8
+rep 155: 10.96 ms 18.37 GB/s mismatches 0 evicted_ms 8
+rep 156: 11.62 ms 17.32 GB/s mismatches 0 evicted_ms 8
+rep 157: 11.44 ms 17.60 GB/s mismatches 0 evicted_ms 8
+rep 158: 11.43 ms 17.61 GB/s mismatches 0 evicted_ms 8
+rep 159: 17.32 ms 11.62 GB/s mismatches 0 evicted_ms 8
+RESULT PASS vaddloop n=16777216 reps=160 final_evicted_ms=8
+-- new kernel lines:
+Nov 28 21:49:51 thebe kernel:  kgd2kfd_interrupt+0xbb/0x140
+Nov 28 21:49:51 thebe kernel:  ? gfx_v7_0_eop_irq+0x77/0xb0
+Nov 28 21:49:51 thebe kernel:  amdgpu_irq_dispatch+0xd1/0x110
+Nov 28 21:49:51 thebe kernel:  amdgpu_ih_process+0x5f/0x130
+Nov 28 21:49:51 thebe kernel:  amdgpu_irq_handler+0x1a/0x30
+Nov 28 21:49:51 thebe kernel:  __handle_irq_event_percpu+0x31/0x140
+Nov 28 21:49:51 thebe kernel:  handle_irq_event_percpu+0xf/0x40
+Nov 28 21:49:51 thebe kernel:  handle_irq_event+0x31/0x50
+Nov 28 21:49:51 thebe kernel:  handle_edge_irq+0x98/0x170
+Nov 28 21:49:51 thebe kernel:  __common_interrupt+0x35/0x90
+Nov 28 21:49:51 thebe kernel:  common_interrupt+0x81/0xa0
+Nov 28 21:49:51 thebe kernel:  </IRQ>
+Nov 28 21:49:51 thebe kernel:  <TASK>
+Nov 28 21:49:51 thebe kernel:  asm_common_interrupt+0x27/0x40
+Nov 28 21:49:51 thebe kernel: RIP: 0010:cpuidle_enter_state+0xd9/0x1b6
+Nov 28 21:49:51 thebe kernel: Code: 75 05 e8 da fd ff ff e8 a5 ff b4 fe e8 20 f8 ff ff 31 ff 49 89 c5 e8 66 92 b4 fe 80 7d d4 00 74 05 e8 4b 42 b1 ff fb 45 85 ff <78> 4f 44 89 f9 4c 2b 6d c0 4c 8b 45 c8 48 6b f9 68 48 8d 34 49 48
+Nov 28 21:49:51 thebe kernel: RSP: 0018:ffff888108247e88 EFLAGS: 00000202
+Nov 28 21:49:51 thebe kernel: RAX: ffff8882f2c88000 RBX: ffff88810a9f8c00 RCX: 00003d70a990216d
+Nov 28 21:49:51 thebe kernel: RDX: 0000000000001ef0 RSI: 00003d7100177971 RDI: 0000000000000000
+Nov 28 21:49:51 thebe kernel: RBP: ffff888108247ec8 R08: 0000000000000000 R09: 0000000000000000
+Nov 28 21:49:51 thebe kernel: R10: 0000000000030d40 R11: 00000000000186a0 R12: 0000000000000002
+Nov 28 21:49:51 thebe kernel: R13: 00003d70a990216d R14: ffffffff83c7d340 R15: 0000000000000002
+Nov 28 21:49:51 thebe kernel:  ? cpuidle_enter_state+0xca/0x1b6
+Nov 28 21:49:51 thebe kernel:  call_cpuidle+0x39/0x60
+Nov 28 21:49:51 thebe kernel:  do_idle+0x1be/0x270
+Nov 28 21:49:51 thebe kernel:  cpu_startup_entry+0x25/0x30
+Nov 28 21:49:51 thebe kernel:  start_secondary+0x84/0x90
+Nov 28 21:49:51 thebe kernel:  common_startup_64+0x13e/0x147
+Nov 28 21:49:51 thebe kernel:  </TASK>
+Nov 28 21:49:51 thebe kernel: ---[ end trace 0000000000000000 ]---

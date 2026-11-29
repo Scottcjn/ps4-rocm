@@ -1,0 +1,9 @@
+== 2026-11-28T02:41:38+00:00 #4 SMP PREEMPT_DYNAMIC Thu Nov 26 09:46:15 CST 2026
+Mem:            7794         527         323           0        7245        7267
+gtt_used 8 MiB
+t_vaddloop pid 14599
+== 02:41:43 launching squeeze
+ggml_vulkan: Found 1 Vulkan devices:
+== 02:50:57 squeeze done rc=143
+== run.sh rc=1
+== 2026-11-28T02:50:57+00:00 done
