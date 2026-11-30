@@ -494,6 +494,45 @@ There is no second Linux PS4 (the base console is on fw 13.52), so the HP Victus
 - **squeeze2 side effects.** GTT peaked at 3647 / 3896 MiB. There were 0 ring timeouts in the window and the trouble count stayed at 59. The only kernel message was the "FW bug: No PASID in KFD interrupt" WARN, which shows up on every boot. llama-bench ran at 9.43 tok/s.
 - **Not yet covered.** These are two runs with four evictions in all. Only one eviction happened under clean conditions, and there has been no long soak test. The §2g workaround (drop page cache first) is no longer required, but it is still the safer habit until a soak run.
 
+## 2m. GTT raised to 5.5 GiB; speculative decoding barely helps (2026-11-30, kernel #4)
+
+**GTT raise.** Plan and rollback: `prof/spec/gtt-plan.md`.
+- The 3896 MiB limit was TTM's default of 50% of RAM, not hardware.
+- `/data/linux/boot/bootargs.txt` (read by the payload) now holds `amdgpu.dc=0 console=uart8250,mmio32,0xC890E000 console=tty0 ttm.pages_limit=1441792`.
+- After reboot: `mem_info_gtt_total` = **5632 MiB**. Health check 1035.8 pp128 / 110.2 tg32 (unchanged), 0 ring timeouts.
+- Rollback: delete `bootargs.txt` (from Linux or GoldHEN FTP); the payload then uses its built-in cmdline.
+
+**Qwen3.5-9B now fits fully on the GPU** (`-ngl 99`, `GGML_VK_PREFER_HOST_MEMORY=1`):
+
+| Model | Before (GTT 3.9 GiB) | Now (GTT 5.5 GiB) |
+|---|---|---|
+| Qwen3.5-9B Q3_K_S | 6.2 tok/s at ngl 28 (§2) | 9.4 tok/s (llama-bench tg32; pp128 73.7); GTT peak 4334 MiB |
+| Qwen3.5-9B Q4_0 | did not fit | **14.9 tok/s** (llama-server, below) |
+
+Q4_0 beats Q3_K_S by 60% on the same model despite being larger, consistent with §2k (simple formats win on gfx7).
+
+**Speculative decoding.** `prof/spec/spec-run.sh` (llama.cpp 244640b, `--spec-type`) starts llama-server per config, runs 3 prompts × 2 at temperature 0, 192 tokens, thinking off, and reads tok/s and draft acceptance from the server's own timings. Models: `prof/spec/fetch-mtp.sh` (pinned unsloth MTP GGUFs, licence receipts). Raw logs and output texts: `prof/spec/runs/`.
+
+| Config (tok/s; acceptance) | chat | code | long list |
+|---|---|---|---|
+| Qwen3.5-4B Q4_0, none | 23.3 | 23.5 | 23.5 |
+| + MTP, 2 drafts | 24.5 (0.64) | **30.3 (0.92)** | 22.8 (0.56) |
+| + MTP, 3 drafts | 22.5 (0.54) | 29.6 (0.82) | 20.6 (0.46) |
+| Qwen3-4B Q4_0, none | 27.4 | 27.4 | 27.4 |
+| + Qwen3-0.6B draft model, 4 drafts | 15.0 (0.40) | 24.9 (0.82) | 16.2 (0.44) |
+| Qwen3.5-9B Q3_K_S, none | 9.3 | 9.3 | 9.3 |
+| + MTP, 2 drafts | 8.5 (0.66) | 9.7 (0.82) | 8.5 (0.65) |
+| Qwen3.5-9B Q4_0, none | 14.9 | 14.9 | 14.9 |
+| + MTP, 2 drafts | ✗ out of GPU memory | | |
+
+- **Every speculative output matched its no-speculation baseline exactly** (text check in `run.log`). 0 new GPU hangs in either phase.
+- **Net effect is small.** MTP gives +29% on code on the 4B, about ±5% elsewhere, and −8% on 9B chat. A separate draft model is a loss.
+- **Why.** Acceptance is decent (0.56–0.92), so the guesses aren't the problem. Each draft step is another set of small GPU submissions, and per-submission cost is this GPU's weak spot (§2i). On big GPUs that cost is negligible; here it eats the gain.
+- **Verify ceiling.** ngram on the *second* run of each prompt drafted from the first run and accepted 100%: 56–69 tok/s on the 4B. That is an artifact of repeating the prompt, not a real result, but it shows the 4B could verify ~2.5–3× faster than it decodes if drafts were free and right.
+- **9B Q4_0 + MTP:** "radv/amdgpu: Not enough memory for command submission" → `vk::DeviceLostError` during warm-up (`prof/spec/runs/B-1130T1919/q35-9bQ-mtp2.server.errors.txt`). An OOM, not a hang: the hang counter stayed 0 → 0. GTT 6 GiB (`ttm.pages_limit=1572864`) or a smaller `-c` might fit it; untested.
+- **Versus Garlic** (native PS4, reported 31–45 tok/s on Qwen3.5-9B with MTP): our best 9B is 14.9 tok/s, a 2–3× gap (was ~5×). Not measured on the same console yet (Next 4). Closing it likely needs fewer, larger GPU submissions per token, not more speculation settings.
+- **Caveats.** One run each (2 repeats per prompt, variance < 1%). Three prompts only. The 9B llama-bench line was run by hand; its log is not in the repo.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -522,3 +561,5 @@ requires typing `YES`, so reboots don't wipe the install.
    **Shelved 2026-11-27 (Scott): not worth it.** A split adds memory, not speed. Ten Pros could hold a 70B Q4, but at
    an estimated ~0.8 tok/s. Focus moves to making micro models (≤ ~4 GiB, fully on one console's GPU) faster.
 7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +27% faster than Q4_K_M on Qwen3-4B; prefer Q4_0 for speed.
+8. ~~More GPU memory~~ ✅ GTT 5.5 GiB via `ttm.pages_limit` (§2m): Qwen3.5-9B Q4_0 fully on GPU, 14.9 tok/s.
+   Speculative decoding (MTP, draft model) ✅ tested, small gain at best (§2m). Open: cut per-token submission count.

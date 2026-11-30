@@ -1,0 +1,6 @@
+0.02.491.007 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+radv/amdgpu: Not enough memory for command submission.
+1.50.490.456 E ggml_vulkan: device lost on Vulkan0
+#14 0x00007f26e708075e in llama_context::process_ubatch(llama_ubatch const&, llm_graph_type, llama_memory_context_i*, ggml_status&) () from /home/ps4/llama.cpp/build-vk/bin/libllama.so.1
+terminate called after throwing an instance of 'vk::DeviceLostError'
+  what():  vk::Queue::submit: ErrorDeviceLost

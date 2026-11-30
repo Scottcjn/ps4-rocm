@@ -1,0 +1,43 @@
+2026-11-30T19:09:04Z == phase A start #4 SMP PREEMPT_DYNAMIC Thu Nov 26 09:46:15 CST 2026 gtt_total=5632 MiB hangs=0
+Mem:            7794        1247        1775           0        5073        6547
+q35-4b-none chat run0 tok/s=23.18 n=192 draft=0 acc=0 rate=n/a
+q35-4b-none chat run1 tok/s=23.51 n=192 draft=0 acc=0 rate=n/a
+q35-4b-none code run0 tok/s=23.46 n=192 draft=0 acc=0 rate=n/a
+q35-4b-none code run1 tok/s=23.46 n=192 draft=0 acc=0 rate=n/a
+q35-4b-none long run0 tok/s=23.45 n=192 draft=0 acc=0 rate=n/a
+q35-4b-none long run1 tok/s=23.46 n=192 draft=0 acc=0 rate=n/a
+q35-4b-mtp2 chat run0 tok/s=24.43 n=192 draft=168 acc=107 rate=0.64
+q35-4b-mtp2 chat run1 tok/s=24.63 n=192 draft=168 acc=107 rate=0.64
+q35-4b-mtp2 code run0 tok/s=30.31 n=192 draft=134 acc=123 rate=0.92
+q35-4b-mtp2 code run1 tok/s=30.29 n=192 draft=134 acc=123 rate=0.92
+q35-4b-mtp2 long run0 tok/s=22.88 n=192 draft=180 acc=100 rate=0.56
+q35-4b-mtp2 long run1 tok/s=22.81 n=192 draft=180 acc=100 rate=0.56
+q35-4b-mtp3 chat run0 tok/s=22.39 n=192 draft=218 acc=118 rate=0.54
+q35-4b-mtp3 chat run1 tok/s=22.52 n=192 draft=218 acc=118 rate=0.54
+q35-4b-mtp3 code run0 tok/s=29.61 n=192 draft=165 acc=136 rate=0.82
+q35-4b-mtp3 code run1 tok/s=29.62 n=192 draft=165 acc=136 rate=0.82
+q35-4b-mtp3 long run0 tok/s=20.61 n=192 draft=240 acc=111 rate=0.46
+q35-4b-mtp3 long run1 tok/s=20.61 n=192 draft=240 acc=111 rate=0.46
+q35-4b-ngram chat run0 tok/s=23.39 n=192 draft=0 acc=0 rate=n/a
+q35-4b-ngram chat run1 tok/s=56.50 n=192 draft=186 acc=186 rate=1.00
+q35-4b-ngram code run0 tok/s=23.33 n=192 draft=0 acc=0 rate=n/a
+q35-4b-ngram code run1 tok/s=68.77 n=192 draft=186 acc=186 rate=1.00
+q35-4b-ngram long run0 tok/s=23.33 n=192 draft=0 acc=0 rate=n/a
+q35-4b-ngram long run1 tok/s=68.83 n=192 draft=186 acc=186 rate=1.00
+q3-4b-none chat run0 tok/s=27.50 n=192 draft=0 acc=0 rate=n/a
+q3-4b-none chat run1 tok/s=27.45 n=192 draft=0 acc=0 rate=n/a
+q3-4b-none code run0 tok/s=27.43 n=192 draft=0 acc=0 rate=n/a
+q3-4b-none code run1 tok/s=27.43 n=192 draft=0 acc=0 rate=n/a
+q3-4b-none long run0 tok/s=27.42 n=192 draft=0 acc=0 rate=n/a
+q3-4b-none long run1 tok/s=27.42 n=192 draft=0 acc=0 rate=n/a
+q3-4b-draft06 chat run0 tok/s=14.91 n=192 draft=293 acc=117 rate=0.40
+q3-4b-draft06 chat run1 tok/s=15.13 n=192 draft=293 acc=117 rate=0.40
+q3-4b-draft06 code run0 tok/s=24.85 n=192 draft=178 acc=146 rate=0.82
+q3-4b-draft06 code run1 tok/s=24.85 n=192 draft=178 acc=146 rate=0.82
+q3-4b-draft06 long run0 tok/s=16.15 n=192 draft=272 acc=121 rate=0.44
+q3-4b-draft06 long run1 tok/s=16.18 n=192 draft=272 acc=121 rate=0.44
+text q3-4b-draft06 vs q3-4b-none: MATCH
+text q35-4b-mtp2 vs q35-4b-none: MATCH
+text q35-4b-mtp3 vs q35-4b-none: MATCH
+text q35-4b-ngram vs q35-4b-none: MATCH
+2026-11-30T19:17:31Z == SPECDONE phase A hangs 0 -> 0  logs: /home/ps4/benchlogs/spec/A-1130T1909

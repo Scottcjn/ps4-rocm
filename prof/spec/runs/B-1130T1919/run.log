@@ -1,0 +1,23 @@
+2026-11-30T19:19:27Z == phase B start #4 SMP PREEMPT_DYNAMIC Thu Nov 26 09:46:15 CST 2026 gtt_total=5632 MiB hangs=0
+Mem:            7794        3305        2182           0        2570        4489
+q35-9bS-none chat run0 tok/s=9.25 n=192 draft=0 acc=0 rate=n/a
+q35-9bS-none chat run1 tok/s=9.29 n=192 draft=0 acc=0 rate=n/a
+q35-9bS-none code run0 tok/s=9.29 n=192 draft=0 acc=0 rate=n/a
+q35-9bS-none code run1 tok/s=9.29 n=192 draft=0 acc=0 rate=n/a
+q35-9bS-none long run0 tok/s=9.29 n=192 draft=0 acc=0 rate=n/a
+q35-9bS-none long run1 tok/s=9.29 n=192 draft=0 acc=0 rate=n/a
+q35-9bS-mtp2 chat run0 tok/s=8.54 n=192 draft=164 acc=108 rate=0.66
+q35-9bS-mtp2 chat run1 tok/s=8.58 n=192 draft=164 acc=108 rate=0.66
+q35-9bS-mtp2 code run0 tok/s=9.74 n=192 draft=144 acc=118 rate=0.82
+q35-9bS-mtp2 code run1 tok/s=9.75 n=192 draft=144 acc=118 rate=0.82
+q35-9bS-mtp2 long run0 tok/s=8.51 n=192 draft=165 acc=107 rate=0.65
+q35-9bS-mtp2 long run1 tok/s=8.51 n=192 draft=165 acc=107 rate=0.65
+q35-9bQ-none chat run0 tok/s=14.83 n=192 draft=0 acc=0 rate=n/a
+q35-9bQ-none chat run1 tok/s=14.94 n=192 draft=0 acc=0 rate=n/a
+q35-9bQ-none code run0 tok/s=14.95 n=192 draft=0 acc=0 rate=n/a
+q35-9bQ-none code run1 tok/s=14.94 n=192 draft=0 acc=0 rate=n/a
+q35-9bQ-none long run0 tok/s=14.94 n=192 draft=0 acc=0 rate=n/a
+q35-9bQ-none long run1 tok/s=14.94 n=192 draft=0 acc=0 rate=n/a
+2026-11-30T19:31:31Z q35-9bQ-mtp2 FAIL: server did not come up (see q35-9bQ-mtp2.server.log)
+text q35-9bS-mtp2 vs q35-9bS-none: MATCH
+2026-11-30T19:31:34Z == SPECDONE phase B hangs 0 -> 0  logs: /home/ps4/benchlogs/spec/B-1130T1919
