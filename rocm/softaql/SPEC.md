@@ -4,6 +4,10 @@ Status 2026-11-30: **stage 2 passed on the PS4 Pro** (FINDINGS §2n). Patch: `ro
 (on top of `../rocr-6.4.4-ps4-gfx7.patch`). Research: `STAGE1-NOTES.md`; implementation map: `STAGE2-NOTES.md`;
 review of the first draft: `WIP-REVIEW.md`; Codex's task: `CODEX-BRIEF.md`; tests: `tests/`.
 Stage 1 deviations adopted: barrier-AND resolved on the CPU; grids that aren't whole workgroups are refused.
+HIP, first step done 2026-11-30: a HIP kernel compiled by clang 20 for gfx701 (`tests/hip/`, no HIP headers or
+device-libs, a generic-pointer helper included) has 0 FLAT instructions and ran bit-exact under softaql
+(`logs/softaql-hip3a-kfill.log`: 3 dispatches, 0/4096 wrong, 0 GPU trouble lines). Not CLR yet: next is
+comgr + device-libs (Arch ROCm 10.2 packages, which still ship gfx701 bitcode) and CLR with a gfx701 entry.
 
 ## Problem
 ROCr 6.4.4 runs on the Pro (`hsa_init` sees gfx701, FINDINGS §2c) but nothing dispatches: the Gladius MEC
