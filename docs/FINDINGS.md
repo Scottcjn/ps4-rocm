@@ -533,6 +533,33 @@ Q4_0 beats Q3_K_S by 60% on the same model despite being larger, consistent with
 - **Versus Garlic** (native PS4, reported 31–45 tok/s on Qwen3.5-9B with MTP): our best 9B is 14.9 tok/s, a 2–3× gap (was ~5×). Not measured on the same console yet (Next 4). Closing it likely needs fewer, larger GPU submissions per token, not more speculation settings.
 - **Caveats.** One run each (2 repeats per prompt, variance < 1%). Three prompts only. The 9B llama-bench line was run by hand; its log is not in the repo.
 
+## 2l. Q4_0 vs Q4_K_M: quality and prompt speed (2026-11-30, kernel #4, GTT 5632 MiB)
+
+**Setup.**
+- Script: `prof/ppl/ppl-run.sh` on stock `~/llama.cpp-rm`.
+- Speed: tg64 with `-r 3`, pp512 with `-r 2`, both `-fa 0`.
+- Quality: perplexity on wikitext-2 raw test, first 50 chunks at `-c 512` (25,600 tokens), identical text for every model. Lower is better.
+- The wikitext copy is pinned to `ggml-org/ci@927b3642` and has a `DATASET_RECEIPT.txt` (CC BY-SA 3.0, evaluation only).
+- The new Qwen3.5-4B Q4_K_M file is sha-checked, with a receipt appended in its model folder.
+- Hangs: 0 → 0.
+
+| Model | Format | Quantizer | tg64 tok/s | pp512 tok/s | PPL (50 chunks) |
+|---|---|---|---|---|---|
+| Qwen3.5-4B | Q4_K_M | unsloth, imatrix | 19.69 | 160.9 | 9.089 ± 0.216 |
+| Qwen3.5-4B | **Q4_0** | unsloth, imatrix | **24.33 (+24%)** | **170.2 (+6%)** | **9.059 ± 0.215** |
+| Qwen3-4B | Q4_K_M | Qwen official, **no** imatrix | 22.52 | 156.5 | 15.20 ± 0.49 |
+| Qwen3-4B | Q4_0 | unsloth, imatrix | 28.65 (+27%) | 166.3 (+6%) | 13.36 ± 0.41 |
+
+- **The fair pair is Qwen3.5-4B.** Both files come from the same repo revision (`unsloth/Qwen3.5-4B-GGUF@e87f1764`), with the same importance matrix. Q4_0 gives up no measurable quality on this test (9.06 vs 9.09; the gap is far inside ±0.22). It is 24% faster at generation and 6% faster on prompts.
+- **The Qwen3-4B pair is confounded and must not be read as "Q4_0 is better".** Qwen's official Q4_K_M has no `quantize.imatrix.*` keys, but unsloth's Q4_0 does. The lower PPL comes from the importance matrix, not from the format. Its speed numbers are still valid: speed depends only on the format.
+- **GTT change.** Raising GTT from 3896 to 5632 MiB did not change speed: Qwen3-4B Q4_K_M ran 22.52 vs 22.51 tok/s (§2k), and Q4_0 28.65 vs 28.63.
+- **Why prompts gain less than generation.** Prompt processing (pp) is closer to compute-bound, while generation (tg) is bound by memory reads and per-block scale decode. That decode is where Q4_K pays on gfx7 (§2k).
+- **Caveats.**
+  - 50 chunks is a short sample. The ± values are each model's own uncertainty, not a paired test.
+  - Perplexity is not task quality. KL-divergence against an F16 reference would be the stricter test, but the F16 model does not fit on the console.
+  - This is one model family.
+- **Recommendation.** On the PS4, use imatrix Q4_0 for 4B-class models. It gives a +24–27% generation speed-up with no measurable quality loss in the fair comparison.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -560,6 +587,6 @@ requires typing `YES`, so reboots don't wipe the install.
    ✅ Stand-in done with the Victus as the second node (§2h): Phi-4 14B at 5.97 tok/s. ❌ Qwen3-14B Q4_K_M DeviceLost at load.
    **Shelved 2026-11-27 (Scott): not worth it.** A split adds memory, not speed. Ten Pros could hold a 70B Q4, but at
    an estimated ~0.8 tok/s. Focus moves to making micro models (≤ ~4 GiB, fully on one console's GPU) faster.
-7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +27% faster than Q4_K_M on Qwen3-4B; prefer Q4_0 for speed.
+7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +24–27% faster than Q4_K_M; on the fair pair (Qwen3.5-4B, same quantizer) its PPL matches (9.06 vs 9.09, §2l). Prefer imatrix Q4_0.
 8. ~~More GPU memory~~ ✅ GTT 5.5 GiB via `ttm.pages_limit` (§2m): Qwen3.5-9B Q4_0 fully on GPU, 14.9 tok/s.
    Speculative decoding (MTP, draft model) ✅ tested, small gain at best (§2m). Open: cut per-token submission count.
