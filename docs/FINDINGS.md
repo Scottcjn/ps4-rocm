@@ -560,6 +560,29 @@ Q4_0 beats Q3_K_S by 60% on the same model despite being larger, consistent with
   - This is one model family.
 - **Recommendation.** On the PS4, use imatrix Q4_0 for 4B-class models. It gives a +24–27% generation speed-up with no measurable quality loss in the fair comparison.
 
+## 2n. softaql: ROCm's HSA runtime dispatches on the PS4 (2026-11-30, kernel #4)
+
+The §2c blocker (no AQL in the Gladius MEC firmware) is worked around in software. `rocm/softaql/`:
+- ROCr's `AqlQueue` is its own doorbell. A new doorbell type 3 (`HSA_SOFTAQL=1`) translates each AQL packet into
+  PM4 (pm4bridge's proven encodings, `RELEASE_MEM` event index 5) on a KFD PM4 queue, in the submitting thread.
+- Off by default; with `HSA_SOFTAQL` unset ROCr takes its normal paths.
+- Built by Codex from a Fable research pass (`STAGE1-NOTES.md`), reviewed by Fable (`WIP-REVIEW.md`) before it
+  touched the GPU; 64-bit signal writes and multi-dim grids are opt-in (`HSA_SOFTAQL_SIG64`, `_MULTIDIM`), untested.
+- Built on the Pro into `~/rocm-softaql` (`IMAGE_SUPPORT=OFF`, as the §2c build); stock `~/rocm-gfx7` untouched.
+
+| test (`HSA_SOFTAQL=1`) | result |
+|---|---|
+| `hsafill`: code object load → **`hsa_executable_freeze`** (hung in §2c) → 3 dispatches | **PASS**: freeze 0.030 s, 3 × 0/4096 wrong |
+| `hsabarrier`: dispatch → barrier-AND → dispatch | PASS, order correct, 0 wrong |
+| `hsastress`: 2 threads × 50, then 2 × 1000 dispatches | PASS: 0 lost, 0 wrong, 0 timeouts |
+
+- 0 new GPU trouble lines (ring timeouts, preemption, evict failures) across all runs.
+- The one kernel WARN was the known once-per-boot `FW bug: No PASID in KFD interrupt` on the first KFD interrupt.
+- Whole `hsastress` (init + 2,000 dispatches) takes 0.115 s wall, about the same as `hsafill` with 3, so
+  per-dispatch cost is small; not measured properly yet.
+- **Not covered:** HIP (CLR 6.4.4 has no gfx7 device entry), scratch kernels, `hsa_memory_copy` on the CPU
+  fallback path, multi-dim grids, 64-bit signals, long runs, eviction while a soft queue is busy.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -578,7 +601,8 @@ requires typing `YES`, so reboots don't wipe the install.
 2. ~~Mesa ACO patch~~ ✅ (§2b): vkbisect 12/12 OK, llama.cpp runs.
 3. ROCr user space: ✅ `hsa_init` sees gfx701. ❌ Stock ROCr can't dispatch, because the MEC firmware has no AQL (§2c).
    ✅ pm4bridge dispatches clang kernels on PM4 queues instead (§2d), re-verified 2026-11-26 (§2g).
-   Open: a HIP-like front end over pm4bridge.
+   ~~Open: a HIP-like front end over pm4bridge.~~ ✅ softaql (§2n): stock HSA API dispatches via software AQL.
+   Open: HIP through CLR (gfx7 device entry, FLAT-free codegen), scratch.
 3b. ~~Fix the KFD queue hang under memory pressure (§2g)~~ ✅ fix 0006 (§2l): the queue survives evict/restore, 160/160 bit-exact. Open: a long soak run.
 3c. Explain the pp128 drop on the KFD kernel (1164 → 790, §2); tg is unchanged.
 4. Benchmarks: Linux Vulkan vs Garlic on the same Pro, same model.

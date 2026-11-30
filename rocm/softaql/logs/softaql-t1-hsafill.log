@@ -1,0 +1,31 @@
+hsa_init ok (0.021 s)
+HSA 1.1, timestamp freq 1000000000
+  agent: node=0 type=CPU name='AMD GL-B2' vendor='CPU' isa=''
+    pool: segment=0 global_flags=0x2 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+    pool: segment=0 global_flags=0x8 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+    pool: segment=0 global_flags=0x3 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+    pool: segment=0 global_flags=0x4 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+  agent: node=1 type=GPU name='gfx701' vendor='AMD' isa='amdgcn-amd-amdhsa--gfx701'
+    product='AMD GL-B2' compute_units=36 queues_max=128 queue_max_size=131072
+    pool: segment=0 global_flags=0x4 size=5632 MiB alloc_allowed=1 accessible_by_all=0
+    pool: segment=0 global_flags=0x8 size=5632 MiB alloc_allowed=1 accessible_by_all=0
+    pool: segment=3 global_flags=0x0 size=0 MiB alloc_allowed=0 accessible_by_all=0
+out buffer: CPU agent pool + allow_access
+kernarg: CPU kernarg pool
+out=0x218000 karg=0x201000
+code object loaded (0.000 s)
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: packet=0 type=vendor-pm4-ib grid=- kd=-
+executable frozen (0.030 s)
+kernel_object=0x400181580 private=0 group=0 kernarg=16
+queue created (0.002 s) size=4096
+dispatch 1: value=0x11110000 grid=4096 wg=64 ...
+softaql: packet=0 type=dispatch grid=4096x1x1 wg=64x1x1 kd=0x400181580
+dispatch 1: CORRECT in 0.000029 s (0/4096 wrong)
+dispatch 2: value=0xabcd0000 grid=4096 wg=64 ...
+softaql: packet=1 type=dispatch grid=4096x1x1 wg=64x1x1 kd=0x400181580
+dispatch 2: CORRECT in 0.000021 s (0/4096 wrong)
+dispatch 3: value=0x5a5a0000 grid=4096 wg=64 ...
+softaql: packet=2 type=dispatch grid=4096x1x1 wg=64x1x1 kd=0x400181580
+dispatch 3: CORRECT in 0.000017 s (0/4096 wrong)
+RESULT OK
