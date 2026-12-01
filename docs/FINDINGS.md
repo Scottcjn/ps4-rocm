@@ -615,7 +615,7 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
     "partial grid" refusal never fires for its own blits. D2D runs no kernel: gfx7 copies go to ROCr's CPU copy.
 - **Not covered yet:** 2D/3D copies, scratch/spills, multi-dim grids, long runs, real kernels.
 
-## 2p. HIP Q4_0 mat-vec matches Vulkan once weights are write-combined: 324 vs 319 µs (2026-12-01, kernel #4)
+## 2p. HIP Q4_0 mat-vec within 1.6% of Vulkan's lean shader once weights are write-combined: 324 vs 319 µs (2026-12-01, kernel #4)
 Standalone HIP benchmark `rocm/softaql/tests/hip-q40/` (Codex wrote k0–k3, Claude reviewed and added k4–k6), run through
 CLR + softaql. Every kernel matches a double-precision CPU reference on every shape (normalized error ≤ 1e-7, full −8..7
 weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softaql-hip-q40.log`.
@@ -626,7 +626,7 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
 | k2, write-combined weights (`HSAKMT_PS4_USWC=1`) | 25.8 | 25.3 | 26.2 | 24.5 |
 | **k5: 4 rows per wave share x, block split over 4 lanes, write-combined** | **82.7** | **78.2** | **93.1** | **81.8** (404 µs) |
 | **k10: k5 with every row's loads issued before any math** | **92.1** | **97.5** | **99.7** | **102.1** (324 µs) |
-| Vulkan stock shader, same console (`test-backend-ops perf`, prefer-host) | | | | **~104** (319 µs) |
+| Vulkan **lean** Q4_0 shader (§2q patched master tree; *not* stock), same console, `test-backend-ops perf`, prefer-host | | | | **~104** (319 µs) |
 
 - **`hipMalloc` memory caps every kernel at ~18 GB/s.** It is CPU-cached GTT, read through the snooped path (same cause
   as §2's 18 GB/s table). HIP's own escape hatches fail on this stack: `hipHostMalloc(WriteCombined|Mapped)` and
@@ -649,6 +649,10 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
   319 µs we compare against a HIP time that still includes ~15 µs of launch overhead. Things that did not help: 4 waves
   per workgroup (k7, −2–6%: occupancy is not the limit), two tasks per iteration (k8/k9, −10–30%), 8 rows per wave
   (spills to scratch).
+- **Caveats (12-agent review, 2026-12-01).** The Vulkan number is the lean shader, not stock; stock at this shape is
+  unmeasured. HIP is one 50-launch sample (no spread), the timed launches are not re-checked, and HIP needs repacked
+  weights (on native GGUF blocks HIP is 12–18 GB/s). k10 also drops the last N%4 rows (all tested shapes are multiples
+  of 4). "Parity" means this one microbenchmark; the Stage 3 tok/s gate is the real test.
 - **Per-launch overhead** is roughly 15 µs (small-shape k4: 59 µs for 3.7 MB). A decode token is ~200 mat-vecs, so ~3 ms per
   token before any kernel work: significant at 30+ tok/s.
 - **Next.** A real decode path (the other ops, launch overhead), since the mat-vec itself is no longer behind. Stage 3's gate
