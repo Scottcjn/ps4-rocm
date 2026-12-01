@@ -657,6 +657,33 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
 - FrogNano's GGUF card says MIT, while Microsoft's upstream says Apache-2.0. The receipt records both; the upstream licence governs.
 - Research notes for the next steps (ternary Q2_0 Bonsai-2 9B, a newer llama.cpp/Mesa, n-gram speculation, measuring the bandwidth ceiling): `docs/research/micro-device-methods-2026-11.md`.
 
+## 2p. Lean Q4_0 mat-vec on current llama.cpp master: holds, +5–16% (2026-12-01, kernel #4, GTT 5632 MiB)
+
+- **Patch.** Variant 2 of §2m was ported to llama.cpp master `1f1e6cb` as a plain shader change, with no env var and no spec constant. A Q4_0-only `iter_q4_0()` is chosen by a macro, so `compute_outputs` and every other type are untouched.
+  - File: `prof/q40x/q4_0-lean-master-1f1e6cb.patch`, 61 added and 3 removed lines in `mul_mat_vec.comp` only.
+  - Local branch `q4_0-lean-mmv` in `rpc/llama.cpp-q40v2`, not pushed.
+- **Victus RTX 4070 (Vulkan, int dot 0, so the dmmv path).**
+  - `test-backend-ops` q4_0: MUL_MAT 106/106 and MUL_MAT_ID 112/112, the same as stock master.
+  - Sabotage check: with the folded −8 changed to −7.9, MUL_MAT fell to 91/106. Restored and rebuilt, it was back to 106/106.
+  - Cache-resident kernel (q4_0 m=4096 n=1 k=14336): 71.4 and 72.5 µs stock against 65.5 and 65.9 µs patched, so about −9%.
+- **PS4 Pro** (`prof/q40x/master-run.sh`). Stock and patched were built on thebe from the same `git archive` tarball. Log: `prof/q40x/master-logs/run.log`.
+  - `test-backend-ops` q4_0 on the PS4 itself, both trees: MUL_MAT 106/106 and MUL_MAT_ID 112/112.
+  - Hangs 0 → 0. Greedy text from patched matched stock for every model, and stock re-runs matched too.
+
+| Model (Q4_0) | stock tg64 | patched tg64 | stock again | gain |
+|---|---|---|---|---|
+| Qwen3-4B | 28.58 | **33.15** | 28.62 | +16% |
+| Qwen3.5-4B | 24.78 | **27.92** | 24.93 | +13% |
+| Qwen3.5-2B | 52.64 | **57.85** | 52.65 | +10% |
+| Qwen3.5-0.8B | 89.37 | **93.41** | 88.62 | +5% |
+
+- **Reading.** The gain grows with model size. At 0.8B the mat-vecs are a smaller share of each token, as with Q8_0 equal to Q4_0 there (§2m). Master's stock numbers are the same as 244640b's (28.6 / 24.6), so nothing upstream had already closed the gap.
+- **Bonsai-2 9B, upstream Q2_0 (ternary), stock master.** tg64 14.48 tok/s, pp512 90.3, sensible greedy text.
+  - Same file and receipt as `~/models/prism-ml__Ternary-Bonsai-2-9B-gguf`, Apache-2.0.
+  - The offload grep matched nothing, because llama-completion's log text differs. At 14.5 tok/s the run cannot have been on the Jaguar CPU, so it ran on the GPU.
+  - That matches our best 9B so far (Qwen3.5-9B with MTP, 14.9 tok/s, §2m GTT section) at 2.56 GB instead of ~5 GB. A Q2_0 mat-vec tune is the obvious follow-up.
+- **Next.** Upstream PR for the patch, which needs Scott's OK because it posts under his name. Then a second GCN chip if one turns up.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -688,5 +715,5 @@ requires typing `YES`, so reboots don't wipe the install.
 7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +24–27% faster than Q4_K_M; on the fair pair (Qwen3.5-4B, same quantizer) its PPL matches (9.06 vs 9.09, §2l). Prefer imatrix Q4_0.
 8. ~~More GPU memory~~ ✅ GTT 5.5 GiB via `ttm.pages_limit` (§2m): Qwen3.5-9B Q4_0 fully on GPU, 14.9 tok/s.
    Speculative decoding (MTP, draft model) ✅ tested, small gain at best (§2m). Open: cut per-token submission count.
-8. ✅ Q4_0 shader variant 2 (lean dequant) is +13–18% (§2m). Next: rebase onto current master, test on a second GCN chip, upstream it. ❌ The split-K / more-waves variant is −40%.
+8. ✅ Q4_0 shader variant 2 (lean dequant) is +13–18% (§2m), and it holds on current master: +5–16%, PS4 tests pass (§2p). Next: upstream PR (Scott OK), second GCN chip. ❌ The split-K / more-waves variant is −40%.
 9. Next from the research (§2m): Bonsai-2 9B ternary Q2_0 on a current llama.cpp build, n-gram speculation, and a bandwidth-ceiling microbenchmark.

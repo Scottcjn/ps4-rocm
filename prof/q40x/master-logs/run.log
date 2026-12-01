@@ -1,0 +1,33 @@
+2026-12-01T02:37:58Z llama.cpp-master build rc=0
+2026-12-01T03:02:10Z llama.cpp-master-q40 build rc=0
+2026-12-01T03:02:10Z PREPDONE
+2026-12-01T03:02:28Z chain: PREPDONE seen, starting GPU part
+2026-12-01T03:02:28Z == GPU start hang0=0
+2026-12-01T03:02:48Z llama.cpp-master test-backend-ops MUL_MAT rc=0   106/106 tests passed fails=0
+2026-12-01T03:03:06Z llama.cpp-master test-backend-ops MUL_MAT_ID rc=0   112/112 tests passed fails=0
+2026-12-01T03:03:27Z llama.cpp-master-q40 test-backend-ops MUL_MAT rc=0   106/106 tests passed fails=0
+2026-12-01T03:03:53Z llama.cpp-master-q40 test-backend-ops MUL_MAT_ID rc=0   112/112 tests passed fails=0
+2026-12-01T03:05:11Z Qwen3-4B-Q4_0.stock rc=0 tg64="28.577968" sd="0.002900"
+2026-12-01T03:06:06Z Qwen3-4B-Q4_0.lean rc=0 tg64="33.145150" sd="0.019076"
+2026-12-01T03:06:41Z   text Qwen3-4B-Q4_0.lean MATCHES Qwen3-4B-Q4_0.stock
+2026-12-01T03:07:10Z Qwen3-4B-Q4_0.stock2 rc=0 tg64="28.624467" sd="0.013479"
+2026-12-01T03:07:31Z   text Qwen3-4B-Q4_0.stock2 MATCHES Qwen3-4B-Q4_0.stock
+2026-12-01T03:08:30Z Qwen3.5-4B-Q4_0.stock rc=0 tg64="24.775704" sd="0.050107"
+2026-12-01T03:09:24Z Qwen3.5-4B-Q4_0.lean rc=0 tg64="27.920924" sd="0.065534"
+2026-12-01T03:09:50Z   text Qwen3.5-4B-Q4_0.lean MATCHES Qwen3.5-4B-Q4_0.stock
+2026-12-01T03:10:19Z Qwen3.5-4B-Q4_0.stock2 rc=0 tg64="24.930059" sd="0.062027"
+2026-12-01T03:10:39Z   text Qwen3.5-4B-Q4_0.stock2 MATCHES Qwen3.5-4B-Q4_0.stock
+2026-12-01T03:11:03Z Qwen3.5-2B-Q4_0.stock rc=0 tg64="52.636742" sd="0.185481"
+2026-12-01T03:11:17Z Qwen3.5-2B-Q4_0.lean rc=0 tg64="57.850142" sd="0.262190"
+2026-12-01T03:11:24Z   text Qwen3.5-2B-Q4_0.lean MATCHES Qwen3.5-2B-Q4_0.stock
+2026-12-01T03:11:30Z Qwen3.5-2B-Q4_0.stock2 rc=0 tg64="52.651708" sd="0.193079"
+2026-12-01T03:11:38Z   text Qwen3.5-2B-Q4_0.stock2 MATCHES Qwen3.5-2B-Q4_0.stock
+2026-12-01T03:11:49Z Qwen3.5-0.8B-Q4_0.stock rc=0 tg64="89.370987" sd="0.498469"
+2026-12-01T03:11:59Z Qwen3.5-0.8B-Q4_0.lean rc=0 tg64="93.412871" sd="0.674420"
+2026-12-01T03:12:05Z   text Qwen3.5-0.8B-Q4_0.lean MATCHES Qwen3.5-0.8B-Q4_0.stock
+2026-12-01T03:12:09Z Qwen3.5-0.8B-Q4_0.stock2 rc=0 tg64="88.621335" sd="0.626191"
+2026-12-01T03:12:16Z   text Qwen3.5-0.8B-Q4_0.stock2 MATCHES Qwen3.5-0.8B-Q4_0.stock
+2026-12-01T03:13:08Z Bonsai2-9B-Q2_0.stock rc=0 tg64="14.481580" sd="0.024577"
+2026-12-01T03:13:48Z Bonsai2-9B-Q2_0 pp512 rc=0 "90.301042" +- "0.005981"
+2026-12-01T03:13:48Z   offload:  text: The three primary colors of light are red, green, and blue. When these three colors are combined, they produce white light. When red and gre
+2026-12-01T03:13:48Z == MASTERDONE hang 0->0

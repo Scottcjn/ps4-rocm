@@ -26,10 +26,21 @@ Things that did not help:
 - Rows per workgroup. I added env overrides for rm_kq / rm_stdq / rm_iq and swept them. Everything moved 1 to 4 percent at most. The GCN defaults are already about right here.
 - A wide load Q4_K matvec shader. I wrote one that uses 8 threads per superblock with two 16 byte loads each instead of 16 threads with a bunch of small loads. Output was identical but it was 7 to 18 percent slower depending on rows. My read is this GPU needs more threads in flight to hide memory latency, not fewer threads doing wider loads. So the stock layout is the right call on gfx7. Posting it anyway so nobody else burns a night on it.
 
+- More workgroup threads on Q4_0 (the 256 thread split-K layout NVIDIA gets). 39 to 43 percent slower. That surprised me, but the extra barrier and shared memory reduce costs more than the extra waves buy.
+
+One thing that did help: a leaner Q4_0 matvec. Same thread layout as stock. It reads the 4 quant bytes as one uint, splits the nibbles with two masks, and folds the minus 8 into one sum of B per column, so the math isn't done again for every row. It also steps the block and B indexes from a base, so it doesn't rebuild (row*ncols+col)/32 on every load. On gfx7 that's about 17 percent fewer VALU ops and 29 percent fewer memory instructions per weight in the ACO output.
+
+| Model (Q4_0) | stock t/s | lean t/s | |
+|---|---|---|---|
+| Qwen3.5-4B | 24.55 | 27.81 | +13% |
+| Qwen3-4B | 28.60 | 33.69 | +18% |
+
+Greedy output was identical, and test-backend-ops passes on an RTX 4070 too (where it's about the same speed in tg since that card is DRAM bound, and 10 percent faster on a cache resident kernel). So with Q4_0 plus that shader, Qwen3-4B went from 22.5 t/s (Q4_K_M, stock) to 33.7 t/s on the same console.
+
 My guess on why Q4_0 wins: gfx7 has no packed int8 dot, so llama.cpp uses the dmmv path, and per block Q4_K has to unpack the 6 bit scales and mins while Q4_0 just has one f16 scale. That decode seems to cost more than the memory reads on this chip.
 
 Caveats: 50 chunks is a short run, PPL is not task quality, and it's one model family. I couldn't do KLD against F16 since F16 doesn't fit on the console.
 
-Scripts, the shader patch and full notes are here: https://github.com/Scottcjn/ps4-rocm (docs/FINDINGS.md sections 2j, 2k, 2l).
+Scripts, the shader patch and full notes are here: https://github.com/Scottcjn/ps4-rocm (docs/FINDINGS.md sections 2j to 2m).
 
 If anyone has other GCN 1/2 cards (R9 290, 7970 etc) I'd be curious if Q4_0 vs Q4_K_M lines up the same way.
