@@ -689,7 +689,7 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
 - FrogNano's GGUF card says MIT, while Microsoft's upstream says Apache-2.0. The receipt records both; the upstream licence governs.
 - Research notes for the next steps (ternary Q2_0 Bonsai-2 9B, a newer llama.cpp/Mesa, n-gram speculation, measuring the bandwidth ceiling): `docs/research/micro-device-methods-2026-11.md`.
 
-## 2p. Lean Q4_0 mat-vec on current llama.cpp master: holds, +5–16% (2026-12-01, kernel #4, GTT 5632 MiB)
+## 2q. Lean Q4_0 mat-vec on current llama.cpp master: holds, +5–16% (2026-12-01, kernel #4, GTT 5632 MiB)
 
 - **Patch.** Variant 2 of §2m was ported to llama.cpp master `1f1e6cb` as a plain shader change, with no env var and no spec constant. A Q4_0-only `iter_q4_0()` is chosen by a macro, so `compute_outputs` and every other type are untouched.
   - File: `prof/q40x/q4_0-lean-master-1f1e6cb.patch`, 61 added and 3 removed lines in `mul_mat_vec.comp` only.
@@ -747,5 +747,5 @@ requires typing `YES`, so reboots don't wipe the install.
 7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +24–27% faster than Q4_K_M; on the fair pair (Qwen3.5-4B, same quantizer) its PPL matches (9.06 vs 9.09, §2l). Prefer imatrix Q4_0.
 8. ~~More GPU memory~~ ✅ GTT 5.5 GiB via `ttm.pages_limit` (§2m): Qwen3.5-9B Q4_0 fully on GPU, 14.9 tok/s.
    Speculative decoding (MTP, draft model) ✅ tested, small gain at best (§2m). Open: cut per-token submission count.
-8. ✅ Q4_0 shader variant 2 (lean dequant) is +13–18% (§2m), and it holds on current master: +5–16%, PS4 tests pass (§2p). Next: upstream PR (Scott OK), second GCN chip. ❌ The split-K / more-waves variant is −40%.
+8. ✅ Q4_0 shader variant 2 (lean dequant) is +13–18% (§2m), and it holds on current master: +5–16%, PS4 tests pass (§2q). Next: upstream PR (Scott OK), second GCN chip. ❌ The split-K / more-waves variant is −40%.
 9. Next from the research (§2m): Bonsai-2 9B ternary Q2_0 on a current llama.cpp build, n-gram speculation, and a bandwidth-ceiling microbenchmark.
