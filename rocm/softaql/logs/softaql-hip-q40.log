@@ -1,0 +1,73 @@
+# HIP Q4_0 mat-vec on the PS4 Pro (gfx701), 2026-12-01. HSA_SOFTAQL=1 HSA_ENABLE_SDMA=0, 0 new GPU trouble lines in every run.
+# k0-k3 = one row per wave; k4/k5/k6 = 2/4/8 rows per wave sharing x, quarter-block tasks. GB/s = (Q4_0 weights + x + y) / time, 50 back-to-back launches incl. softaql dispatch overhead.
+
+## A. hipMalloc default memory (CPU-cached GTT, snooped path), k0-k3 (run2)
+kernel=k0 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.46403662e-08 status=PASS us_per_call=446.245 gb_s=8.307
+kernel=k1 shape=k2560_n2560 K=2560 N=2560 max_rel_err=1.02906642e-07 status=PASS us_per_call=266.085 gb_s=13.931
+kernel=k2 shape=k2560_n2560 K=2560 N=2560 max_rel_err=1.02906642e-07 status=PASS us_per_call=221.444 gb_s=16.740
+kernel=k3 shape=k2560_n2560 K=2560 N=2560 max_rel_err=1.02906642e-07 status=PASS us_per_call=224.810 gb_s=16.489
+kernel=k0 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.46403662e-08 status=PASS us_per_call=1644.789 gb_s=8.547
+kernel=k1 shape=k2560_n9728 K=2560 N=9728 max_rel_err=1.02906642e-07 status=PASS us_per_call=930.361 gb_s=15.110
+kernel=k2 shape=k2560_n9728 K=2560 N=9728 max_rel_err=1.02906642e-07 status=PASS us_per_call=781.846 gb_s=17.980
+kernel=k3 shape=k2560_n9728 K=2560 N=9728 max_rel_err=1.02906642e-07 status=PASS us_per_call=785.518 gb_s=17.896
+kernel=k0 shape=k9728_n2560 K=9728 N=2560 max_rel_err=2.42336598e-08 status=PASS us_per_call=1798.902 gb_s=7.814
+kernel=k1 shape=k9728_n2560 K=9728 N=2560 max_rel_err=4.68745607e-08 status=PASS us_per_call=1029.532 gb_s=13.654
+kernel=k2 shape=k9728_n2560 K=9728 N=2560 max_rel_err=4.68745607e-08 status=PASS us_per_call=855.126 gb_s=16.439
+kernel=k3 shape=k9728_n2560 K=9728 N=2560 max_rel_err=4.68745607e-08 status=PASS us_per_call=856.155 gb_s=16.419
+kernel=k0 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.35659409e-08 status=PASS us_per_call=24443.819 gb_s=8.976
+kernel=k1 shape=k2560_n151936 K=2560 N=151936 max_rel_err=1.05805473e-07 status=PASS us_per_call=14114.416 gb_s=15.545
+kernel=k2 shape=k2560_n151936 K=2560 N=151936 max_rel_err=1.05805473e-07 status=PASS us_per_call=11888.155 gb_s=18.456
+kernel=k3 shape=k2560_n151936 K=2560 N=151936 max_rel_err=1.05805473e-07 status=PASS us_per_call=11931.735 gb_s=18.388
+
+## B. same, k2 vs k4-k6 (manual run)
+kernel=k2 k2560_n2560 16.7 GB/s | k4 15.7 | k5 15.7 | k6 13.7
+kernel=k2 k2560_n9728 18.0 | k4 10.5 | k5 16.7 | k6 16.0
+kernel=k2 k9728_n2560 16.4 | k4 17.3 | k5 16.8 | k6 16.0
+kernel=k2 k2560_n151936 18.4 | k4 17.9 | k5 17.2 | k6 16.8
+
+## C. HSAKMT_PS4_USWC=1 (write-combined GTT, ROCr commit 180eb71), all kernels
+alloc=dev kernel=k0 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.46403662e-08 status=PASS us_per_call=302.107 gb_s=12.270
+alloc=dev kernel=k1 shape=k2560_n2560 K=2560 N=2560 max_rel_err=1.02906642e-07 status=PASS us_per_call=229.191 gb_s=16.174
+alloc=dev kernel=k2 shape=k2560_n2560 K=2560 N=2560 max_rel_err=1.02906642e-07 status=PASS us_per_call=151.509 gb_s=24.466
+alloc=dev kernel=k3 shape=k2560_n2560 K=2560 N=2560 max_rel_err=1.02906642e-07 status=PASS us_per_call=151.771 gb_s=24.424
+alloc=dev kernel=k4 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.86111031e-08 status=PASS us_per_call=59.341 gb_s=62.467
+alloc=dev kernel=k5 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.86111031e-08 status=PASS us_per_call=60.663 gb_s=61.106
+alloc=dev kernel=k6 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.86111031e-08 status=PASS us_per_call=88.275 gb_s=41.992
+alloc=dev kernel=k0 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.46403662e-08 status=PASS us_per_call=1107.115 gb_s=12.697
+alloc=dev kernel=k1 shape=k2560_n9728 K=2560 N=9728 max_rel_err=1.02906642e-07 status=PASS us_per_call=839.676 gb_s=16.742
+alloc=dev kernel=k2 shape=k2560_n9728 K=2560 N=9728 max_rel_err=1.02906642e-07 status=PASS us_per_call=545.532 gb_s=25.768
+alloc=dev kernel=k3 shape=k2560_n9728 K=2560 N=9728 max_rel_err=1.02906642e-07 status=PASS us_per_call=547.139 gb_s=25.693
+alloc=dev kernel=k4 shape=k2560_n9728 K=2560 N=9728 max_rel_err=3.61877034e-08 status=PASS us_per_call=180.842 gb_s=77.733
+alloc=dev kernel=k5 shape=k2560_n9728 K=2560 N=9728 max_rel_err=3.61877034e-08 status=PASS us_per_call=169.927 gb_s=82.726
+alloc=dev kernel=k6 shape=k2560_n9728 K=2560 N=9728 max_rel_err=3.61877034e-08 status=PASS us_per_call=210.603 gb_s=66.749
+alloc=dev kernel=k0 shape=k9728_n2560 K=9728 N=2560 max_rel_err=2.42336598e-08 status=PASS us_per_call=1288.761 gb_s=10.908
+alloc=dev kernel=k1 shape=k9728_n2560 K=9728 N=2560 max_rel_err=4.68745607e-08 status=PASS us_per_call=789.949 gb_s=17.795
+alloc=dev kernel=k2 shape=k9728_n2560 K=9728 N=2560 max_rel_err=4.68745607e-08 status=PASS us_per_call=554.663 gb_s=25.344
+alloc=dev kernel=k3 shape=k9728_n2560 K=9728 N=2560 max_rel_err=4.68745607e-08 status=PASS us_per_call=558.029 gb_s=25.191
+alloc=dev kernel=k4 shape=k9728_n2560 K=9728 N=2560 max_rel_err=2.3545698e-08 status=PASS us_per_call=183.916 gb_s=76.434
+alloc=dev kernel=k5 shape=k9728_n2560 K=9728 N=2560 max_rel_err=2.3545698e-08 status=PASS us_per_call=179.802 gb_s=78.183
+alloc=dev kernel=k6 shape=k9728_n2560 K=9728 N=2560 max_rel_err=2.3545698e-08 status=PASS us_per_call=260.245 gb_s=54.016
+alloc=dev kernel=k0 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.35659409e-08 status=PASS us_per_call=18062.695 gb_s=12.147
+alloc=dev kernel=k1 shape=k2560_n151936 K=2560 N=151936 max_rel_err=1.05805473e-07 status=PASS us_per_call=12938.679 gb_s=16.957
+alloc=dev kernel=k2 shape=k2560_n151936 K=2560 N=151936 max_rel_err=1.05805473e-07 status=PASS us_per_call=8366.201 gb_s=26.225
+alloc=dev kernel=k3 shape=k2560_n151936 K=2560 N=151936 max_rel_err=1.05805473e-07 status=PASS us_per_call=8387.284 gb_s=26.159
+alloc=dev kernel=k4 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.93250318e-08 status=PASS us_per_call=2601.184 gb_s=84.348
+alloc=dev kernel=k5 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.93250318e-08 status=PASS us_per_call=2357.530 gb_s=93.066
+alloc=dev kernel=k6 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.93250318e-08 status=PASS us_per_call=2819.341 gb_s=77.822
+
+## D. USWC, Vulkan-matching shape (m=4096, k=14336)
+kernel=k2 shape=k14336_n4096 err=4.03e-08 PASS us_per_call=1349.881 gb_s=24.524
+kernel=k4 shape=k14336_n4096 err=2.21e-08 PASS us_per_call=415.093 gb_s=79.750
+kernel=k5 shape=k14336_n4096 err=2.21e-08 PASS us_per_call=404.474 gb_s=81.844
+kernel=k6 shape=k14336_n4096 err=2.21e-08 PASS us_per_call=466.988 gb_s=70.888
+
+## E. Vulkan reference, same console (llama.cpp-master-q40 build-vk, ps4 Mesa ICD, GGML_VK_PREFER_HOST_MEMORY=1)
+test-backend-ops perf -o MUL_MAT: type_a=q4_0 m=4096 n=1 k=14336: 319.01 us/run (~104 GB/s); GGML_VK_Q40_VARIANT=2: 318.99 us/run
+
+## F. hsa-test/uswc_bw (256 MiB GPU read, 5 reps)
+cached (default):       SUMMARY mean 13.70 GB/s best 18.13 GB/s mismatches 0 RESULT OK
+HSAKMT_PS4_USWC=1:      SUMMARY mean 165.84 GB/s best 167.82 GB/s mismatches 0 RESULT OK
+GTT used after each run equal (no leak); no new kernel fault/timeout lines.
+
+## G. Unaligned-load bug (before -unaligned-access-mode was turned off)
+kernel=k0 shape=k2560_n2560 max_rel_err=0.0673320934 status=FAIL   (clang merged byte loads of 18-byte blocks into an unaligned dwordx4; gfx7 returned wrong bytes, no fault)

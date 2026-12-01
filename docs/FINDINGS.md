@@ -615,6 +615,38 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
     "partial grid" refusal never fires for its own blits. D2D runs no kernel: gfx7 copies go to ROCr's CPU copy.
 - **Not covered yet:** 2D/3D copies, scratch/spills, multi-dim grids, long runs, real kernels.
 
+## 2p. HIP Q4_0 mat-vec: 82–93 GB/s once weights are write-combined; Vulkan still 21% ahead (2026-12-01, kernel #4)
+Standalone HIP benchmark `rocm/softaql/tests/hip-q40/` (Codex wrote k0–k3, Claude reviewed and added k4–k6), run through
+CLR + softaql. Every kernel matches a double-precision CPU reference on every shape (normalized error ≤ 1e-7, full −8..7
+weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softaql-hip-q40.log`.
+
+| Kernel (GB/s, 50 launches incl. dispatch overhead) | 2560×9728 | 9728×2560 | LM head 2560×151936 | 14336×4096 |
+|---|---|---|---|---|
+| k2: one row per wave, repacked aligned blocks, `hipMalloc` (cached) | 18.0 | 16.4 | 18.4 | — |
+| k2, write-combined weights (`HSAKMT_PS4_USWC=1`) | 25.8 | 25.3 | 26.2 | 24.5 |
+| **k5: 4 rows per wave share x, block split over 4 lanes, write-combined** | **82.7** | **78.2** | **93.1** | **81.8** (404 µs) |
+| Vulkan stock shader, same console (`test-backend-ops perf`, prefer-host) | | | | **~104** (319 µs) |
+
+- **`hipMalloc` memory caps every kernel at ~18 GB/s.** It is CPU-cached GTT, read through the snooped path (same cause
+  as §2's 18 GB/s table). HIP's own escape hatches fail on this stack: `hipHostMalloc(WriteCombined|Mapped)` and
+  `hipExtMallocWithFlags(Uncached)` return out-of-memory even for 14 MB.
+- **Fix, userspace only (ROCr commit 180eb71, in `rocr-6.4.4-softaql.patch`).** With `HSAKMT_PS4_USWC=1`, libhsakmt backs
+  gfx701 device allocations with a write-combined GTT BO from libdrm, imported into KFD as a dmabuf and mmapped at the same
+  address for CPU access (the pm4bridge §2 recipe). `tests/uswc_bw.c`, 256 MiB GPU read: 18.1 → **167.8 GB/s**, 0 mismatches,
+  no faults, no GTT leak. Opt-in; default behaviour unchanged. Notes: `rocm/softaql/USWC-NOTES.md`.
+- **Kernel shape matters once memory is fast.** One row per wave re-reads x for every row (128 bytes of x per 18 bytes of
+  weights) and leaves lanes idle (K=2560 is 80 blocks for 64 lanes): 25 GB/s. Sharing each x load across 4 rows and giving
+  each lane one aligned quant dword (K/8 tasks, divides evenly for K = 2560, 9728, 14336) gives 3.2–3.6×. 8 rows is worse
+  (more registers, fewer waves).
+- **New gfx7 hazard: unaligned loads return wrong data silently.** clang assumes gfx7 handles unaligned buffer loads and
+  merged k0's byte loads of 18-byte Q4_0 blocks into one `buffer_load_dwordx4` from a 2-byte-aligned address; the result was
+  6.7% wrong, with no fault. Fix: `-Xclang -target-feature -Xclang -unaligned-access-mode` (off). Every gfx7 HIP build should
+  carry it; the hip-clr tests and CLR's runtime blit compile do not yet (they passed bit-exact, but are unaudited for this).
+- **Per-launch overhead** is roughly 15 µs (small-shape k4: 59 µs for 3.7 MB). A decode token is ~200 mat-vecs, so ~3 ms per
+  token before any kernel work: significant at 30+ tok/s.
+- **Next.** Close the 21% to Vulkan (more loads in flight, scales next to quants), then a real decode path. Stage 3's gate
+  (Qwen3-4B tok/s HIP vs Vulkan) is still open.
+
 ## 2m. Q4_0 mat-vec variants: lean dequant gives +13–18%. New micro models (2026-12-01, kernel #4, GTT 5632 MiB)
 
 **Shader variants.** All variants are in `prof/q40x/`: the patch is `q40x-on-rm.patch` on top of the rm-override tree, and the details are in `prof/q40x/README.md`.

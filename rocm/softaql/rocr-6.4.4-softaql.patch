@@ -1,3 +1,168 @@
+diff --git a/libhsakmt/src/fmm.c b/libhsakmt/src/fmm.c
+index b004dce..08ca2bf 100644
+--- a/libhsakmt/src/fmm.c
++++ b/libhsakmt/src/fmm.c
+@@ -42,6 +42,7 @@
+ #include <numaif.h>
+ #include "rbtree.h"
+ #include <amdgpu.h>
++#include <amdgpu_drm.h>
+ 
+ #ifndef MPOL_F_STATIC_NODES
+ /* Bug in numaif.h, this should be defined in there. Definition copied
+@@ -52,6 +53,13 @@
+ 
+ #define NON_VALID_GPU_ID 0
+ 
++#define DRM_FIRST_RENDER_NODE 128
++#define DRM_LAST_RENDER_NODE 255
++
++/* The VMs and libdrm handles are kept for the lifetime of the process. */
++static int drm_render_fds[DRM_LAST_RENDER_NODE + 1 - DRM_FIRST_RENDER_NODE];
++static struct amdgpu_device *amdgpu_handle[DRM_LAST_RENDER_NODE + 1 - DRM_FIRST_RENDER_NODE];
++
+ #define INIT_MANAGEABLE_APERTURE(base_value, limit_value) {	\
+ 	.base = (void *) base_value,				\
+ 	.limit = (void *) limit_value,				\
+@@ -1599,6 +1607,112 @@ static void *fmm_allocate_va(uint32_t gpu_id, void *address, uint64_t size,
+ 	return mem;
+ }
+ 
++static bool fmm_ps4_uswc_enabled(const gpu_mem_t *gpu)
++{
++	const char *value = getenv("HSAKMT_PS4_USWC");
++
++	return value && !strcmp(value, "1") &&
++		HSA_GET_GFX_VERSION_FULL(gpu->EngineId.ui32) == GFX_VERSION_HAWAII;
++}
++
++static void *fmm_allocate_ps4_uswc(uint32_t gpu_id, int32_t gpu_mem_id,
++				   void *address, uint64_t size, uint64_t cpu_map_size,
++				   uint64_t alignment, HsaMemFlags mflags,
++				   manageable_aperture_t *aperture)
++{
++	struct amdgpu_bo_alloc_request request = {0};
++	struct kfd_ioctl_import_dmabuf_args import_args = {0};
++	struct kfd_ioctl_free_memory_of_gpu_args free_args = {0};
++	amdgpu_bo_handle bo = NULL;
++	vm_object_t *obj = NULL;
++	void *mem = NULL;
++	uint32_t fd32 = 0;
++	int drm_index, dmabuf_fd = -1, ret;
++
++	drm_index = gpu_mem[gpu_mem_id].drm_render_minor - DRM_FIRST_RENDER_NODE;
++	if (drm_index < 0 || drm_index > DRM_LAST_RENDER_NODE - DRM_FIRST_RENDER_NODE ||
++	    !amdgpu_handle[drm_index]) {
++		pr_err("PS4 USWC allocation: no libdrm device handle for GPU 0x%x\n", gpu_id);
++		return NULL;
++	}
++
++	request.alloc_size = size;
++	request.phys_alignment = PAGE_SIZE;
++	request.preferred_heap = AMDGPU_GEM_DOMAIN_GTT;
++	request.flags = AMDGPU_GEM_CREATE_CPU_GTT_USWC;
++	ret = amdgpu_bo_alloc(amdgpu_handle[drm_index], &request, &bo);
++	if (ret) {
++		pr_err("PS4 USWC allocation: amdgpu_bo_alloc(%" PRIu64 ") failed: %d\n",
++		       size, ret);
++		return NULL;
++	}
++
++	ret = amdgpu_bo_export(bo, amdgpu_bo_handle_type_dma_buf_fd, &fd32);
++	if (ret) {
++		pr_err("PS4 USWC allocation: dma-buf export failed: %d\n", ret);
++		goto out_free_bo;
++	}
++	dmabuf_fd = (int)fd32;
++
++	/* The dma-buf now owns the backing store; drop the temporary BO handle. */
++	ret = amdgpu_bo_free(bo);
++	if (ret) {
++		pr_err("PS4 USWC allocation: amdgpu_bo_free failed: %d\n", ret);
++		goto out_close_fd;
++	}
++	bo = NULL;
++
++	pthread_mutex_lock(&aperture->fmm_mutex);
++	mem = aperture_allocate_area_aligned(aperture, address, size, alignment);
++	if (!mem) {
++		pthread_mutex_unlock(&aperture->fmm_mutex);
++		pr_err("PS4 USWC allocation: failed to reserve %" PRIu64 " bytes of GPU VA\n", size);
++		goto out_close_fd;
++	}
++
++	import_args.va_addr = hsakmt_topology_is_svm_needed(gpu_mem[gpu_mem_id].EngineId) ?
++		(uint64_t)mem : VOID_PTRS_SUB(mem, aperture->base);
++	import_args.gpu_id = gpu_id;
++	import_args.dmabuf_fd = dmabuf_fd;
++	ret = hsakmt_ioctl(hsakmt_kfd_fd, AMDKFD_IOC_IMPORT_DMABUF, &import_args);
++	if (ret) {
++		pr_err("PS4 USWC allocation: KFD dma-buf import failed: %s\n", strerror(errno));
++		goto out_release_area_locked;
++	}
++
++	obj = aperture_allocate_object(aperture, mem, import_args.handle, size, mflags);
++	if (!obj) {
++		pr_err("PS4 USWC allocation: failed to track imported allocation\n");
++		goto out_free_kfd_locked;
++	}
++	obj->node_id = gpu_mem[gpu_mem_id].node_id;
++	pthread_mutex_unlock(&aperture->fmm_mutex);
++
++	if (fmm_map_to_cpu(mem, cpu_map_size, true, dmabuf_fd, 0) == MAP_FAILED) {
++		pr_err("PS4 USWC allocation: fixed CPU dma-buf mmap failed: %s\n", strerror(errno));
++		__fmm_release(obj, aperture);
++		mem = NULL;
++	}
++	close(dmabuf_fd);
++	return mem;
++
++out_free_kfd_locked:
++	free_args.handle = import_args.handle;
++	if (hsakmt_ioctl(hsakmt_kfd_fd, AMDKFD_IOC_FREE_MEMORY_OF_GPU, &free_args))
++		pr_err("PS4 USWC allocation: failed to release KFD import handle\n");
++out_release_area_locked:
++	aperture_release_area(aperture, mem, size);
++	pthread_mutex_unlock(&aperture->fmm_mutex);
++out_close_fd:
++	close(dmabuf_fd);
++	if (bo)
++		amdgpu_bo_free(bo);
++	return NULL;
++out_free_bo:
++	amdgpu_bo_free(bo);
++	return NULL;
++}
++
+ void *hsakmt_fmm_allocate_device(uint32_t gpu_id, uint32_t node_id, void *address,
+ 			  uint64_t MemorySizeInBytes, uint64_t alignment, HsaMemFlags mflags)
+ {
+@@ -1637,6 +1751,11 @@ void *hsakmt_fmm_allocate_device(uint32_t gpu_id, uint32_t node_id, void *addres
+ 	if(mflags.ui32.NoAddress)
+ 		aperture = &mem_handle_aperture;
+ 
++	if (!mflags.ui32.OnlyAddress && !mflags.ui32.NoAddress &&
++	    fmm_ps4_uswc_enabled(&gpu_mem[gpu_mem_id]))
++		return fmm_allocate_ps4_uswc(gpu_id, gpu_mem_id, address, size,
++					      MemorySizeInBytes, alignment, mflags, aperture);
++
+ 	if (!mflags.ui32.CoarseGrain || svm.disable_cache)
+ 		ioc_flags |= KFD_IOC_ALLOC_MEM_FLAGS_COHERENT;
+ 
+@@ -2130,13 +2249,6 @@ static HSAKMT_STATUS get_process_apertures(
+  * lifetime of the process, even when we close and reopen KFD. There
+  * are up to 128 render nodes that we cache in this array.
+  */
+-#define DRM_FIRST_RENDER_NODE 128
+-#define DRM_LAST_RENDER_NODE 255
+-static int drm_render_fds[DRM_LAST_RENDER_NODE + 1 - DRM_FIRST_RENDER_NODE];
+-
+-/* amdgpu device handle for each gpu that libdrm uses */
+-static struct amdgpu_device *amdgpu_handle[DRM_LAST_RENDER_NODE + 1 - DRM_FIRST_RENDER_NODE];
+-
+ int hsakmt_open_drm_render_device(int minor)
+ {
+ 	char path[128];
 diff --git a/runtime/hsa-runtime/core/inc/amd_aql_queue.h b/runtime/hsa-runtime/core/inc/amd_aql_queue.h
 index ff040a8..13e51dc 100644
 --- a/runtime/hsa-runtime/core/inc/amd_aql_queue.h
