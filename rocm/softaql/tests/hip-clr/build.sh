@@ -54,7 +54,18 @@ extract_gfx701() {
 audit() {
   local exe=$1 original="$1.device.co" fatbin="$1.extracted.hipfb"
   local code_object="$1.co" disassembly="$1.dis"
-  "$OBJCOPY" --dump-section ".hip_fatbin=$fatbin" "$exe"
+  if ! "$OBJCOPY" --dump-section ".hip_fatbin=$fatbin" "$exe" 2>/dev/null; then
+    # A host-only program (e.g. memset: all GPU work is CLR's own blit kernels) embeds no fatbin.
+    # Accept that only if its device compile really produced no kernels.
+    local asm0
+    asm0=$(ls "temps-$1"/*gfx701*.s 2>/dev/null | head -n 1)
+    if [[ -s "$asm0" ]] && ! grep -q '\.amdhsa_kernel' "$asm0"; then
+      printf '%s audit: no device kernels, no .hip_fatbin (runtime blit kernels audited separately)\n' "$exe"
+      return 0
+    fi
+    printf '%s: .hip_fatbin missing but device code has kernels\n' "$exe" >&2
+    return 1
+  fi
   [[ -s "$fatbin" ]] || { printf '%s: empty .hip_fatbin\n' "$exe" >&2; return 1; }
   extract_gfx701 "$fatbin" "$code_object"
   [[ -s "$code_object" ]] || { printf '%s: empty gfx701 code object\n' "$exe" >&2; return 1; }
@@ -77,7 +88,7 @@ audit() {
   }
 }
 
-for test_name in hello vadd; do
+for test_name in hello vadd memset; do
   printf 'building %s.hip\n' "$test_name"
   rm -rf "temps-$test_name"; mkdir -p "temps-$test_name"
   "$CLANG" "${device_flags[@]}" -save-temps="obj" "$test_name.hip" -o "temps-$test_name/$test_name.hipfb"

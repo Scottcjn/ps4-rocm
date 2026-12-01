@@ -1,0 +1,24 @@
+== memset:d8
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d8: PASS: 4194304 bytes bit-exact (guard bytes intact)
+== memset:d32
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d32: PASS: 4194304 bytes bit-exact (guard bytes intact)
+== memset:async
+softaql: active (PM4 translation, timeout 5000 ms)
+memset async: PASS: 4194304 bytes bit-exact (guard bytes intact)
+== memset:d2d
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d2d: PASS: 4194304 bytes bit-exact
+== memset:odd
+softaql: active (PM4 translation, timeout 5000 ms)
+memset odd: PASS: 4194304 bytes bit-exact (guard bytes intact)
+== 20x repeat (5 cases per round)
+     20 P
+== dispatches seen with HSA_SOFTAQL_TRACE=1 (first run, 2026-12-01 ~02:12Z), barrier/IB packets omitted
+d8:    dispatch grid=9216x1x1 wg=256x1x1 (CLR fill kernel)
+d32:   dispatch grid=9216x1x1 wg=256x1x1
+async: dispatch grid=9216x1x1 wg=256x1x1
+d2d:   no dispatch (gfx7 copies forced through DmaBlitManager -> ROCr CPU copy)
+odd:   dispatch grid=256 + 9216 + 256, all wg=256 (head/body/tail; whole workgroups, so no softaql refusal)
+gpu-trouble kernel lines: 0 before, 0 after, every run

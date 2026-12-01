@@ -605,8 +605,15 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
   instructions because the option was applied at the wrong compile step; fixed, and `batchMemOp` (generic
   addresses, FLAT regardless) is refused on gfx7.
 - After the fix, the runtime blit object dumped on the PS4 has FLAT only in `batchMemOp` (18, refused); 118 before.
-- **Not covered yet:** hipMemset and 2D/3D copies never run on the PS4 (their kernels are now FLAT-free),
-  scratch/spills, partial or multi-dim grids, long runs, real kernels.
+- **hipMemset and device-to-device copies run (2026-12-01).** `tests/hip-clr/memset.hip`, one case per process,
+  4 MiB buffer pre-filled with a guard byte, checked byte by byte after read back:
+  `hipMemset` 4 MiB, `hipMemsetD32` 1 MiB (rest untouched), `hipMemsetAsync` on a stream, `hipMemcpy` D2D 4 MiB,
+  and `hipMemset` at offset 3 with length 1,000,003. All bit-exact, then 20 more rounds of all five: 100/100,
+  0 GPU trouble lines (`logs/softaql-hip-clr-memset.log`).
+  - Fills run CLR's runtime-built fill kernel (one 9216-thread grid; the unaligned case runs head, body and tail as
+    three dispatches). CLR pads every grid to whole workgroups and bounds-checks in the kernel, so softaql's
+    "partial grid" refusal never fires for its own blits. D2D runs no kernel: gfx7 copies go to ROCr's CPU copy.
+- **Not covered yet:** 2D/3D copies, scratch/spills, multi-dim grids, long runs, real kernels.
 
 ## 2m. Q4_0 mat-vec variants: lean dequant gives +13–18%. New micro models (2026-12-01, kernel #4, GTT 5632 MiB)
 
