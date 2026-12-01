@@ -604,8 +604,9 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
   only covers pointers the compiler can prove global. CLR's own blit kernels, compiled at runtime, had 118 FLAT
   instructions because the option was applied at the wrong compile step; fixed, and `batchMemOp` (generic
   addresses, FLAT regardless) is refused on gfx7.
-- **Not covered yet:** confirming the fixed runtime blit object is FLAT-free on hardware (so: no hipMemset, 2D/3D
-  copies, or stream batch ops yet), scratch/spills, partial or multi-dim grids, long runs, real kernels.
+- After the fix, the runtime blit object dumped on the PS4 has FLAT only in `batchMemOp` (18, refused); 118 before.
+- **Not covered yet:** hipMemset and 2D/3D copies never run on the PS4 (their kernels are now FLAT-free),
+  scratch/spills, partial or multi-dim grids, long runs, real kernels.
 
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 

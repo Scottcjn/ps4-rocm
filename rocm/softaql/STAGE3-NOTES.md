@@ -180,7 +180,8 @@ Everything above was Codex's off-target work. What happened on the PS4:
 hipMemcpy D2H), then both 20 more times: 40/40 PASS. 0 GPU-trouble kernel lines all session. The softaql trace showed
 only our kernels dispatched (no blit kernel ran).
 
-**Not yet verified:** the runtime blit object after fix e038254 (needs a GPU run with GPU_DUMP_CODE_OBJECT=1, then
-flatfuncs.py; expect FLAT only in batchMemOp, which still contains FLAT but is refused). Until then,
-do not call hipMemset, 2D/3D copies, or hipStreamBatchMemOp on the PS4. Scratch, partial grids, multi-dim grids,
-long runs, and real workloads are untested.
+**Verified after the fix (01:13Z 12/1):** `hello` with `GPU_DUMP_CODE_OBJECT=1`; `flatfuncs.py` on the runtime blit
+object: 2061 dwords, 18 FLAT-pattern words, all in `__amd_rocclr_batchMemOp` (refused on gfx7). Was 118 across 10
+kernels before e038254. Fill/copy blit kernels are FLAT-free, but hipMemset and 2D/3D copies have still never been run
+on the PS4 (they may also hit softaql's refusal of partial grids). Scratch, partial grids, multi-dim grids, long runs,
+and real workloads are untested.
