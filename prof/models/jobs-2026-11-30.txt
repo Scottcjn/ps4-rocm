@@ -1,0 +1,6 @@
+bartowski__FrogNano-4B-2609-GGUF|bartowski/FrogNano-4B-2609-GGUF|dfbb801e04ddf045ffd245b9f1a546ed0c7d960f|FrogNano-4B-2609-Q4_0.gguf|microsoft/FrogNano-4B-2609|1844d06083df631f634e417938b3b8feda5f9f48|LICENSE
+bartowski__MiniCPM5-2B-GGUF|bartowski/MiniCPM5-2B-GGUF|31fee0334c4ed9f1e079afe586ba30cb83e0f883|MiniCPM5-2B-Q4_0.gguf|openbmb/MiniCPM5-2B|42433e90dad95123ab87729fd7011e7110629556|-
+ibm-granite__granite-4.2-3b-GGUF|ibm-granite/granite-4.2-3b-GGUF|c40945d71cd90f249a56985e8155551a9188dc30|granite-4.2-3b-Q4_0.gguf|ibm-granite/granite-4.2-3b|4e9c275e232f10211ec88644d106a1f6a1b60e06|-
+unsloth__Qwen3.5-2B-GGUF|unsloth/Qwen3.5-2B-GGUF|f6d5376be1edb4d416d56da11e5397a961aca8ae|Qwen3.5-2B-Q4_0.gguf|Qwen/Qwen3.5-2B|15852e8c16360a2fea060d615a32b45270f8a8fc|LICENSE
+unsloth__Qwen3.5-0.8B-GGUF|unsloth/Qwen3.5-0.8B-GGUF|6ab461498e2023f6e3c1baea90a8f0fe38ab64d0|Qwen3.5-0.8B-Q4_0.gguf|Qwen/Qwen3.5-0.8B|2fc06364715b967f1860aea9cf38778875588b17|LICENSE
+unsloth__Qwen3.5-0.8B-GGUF|unsloth/Qwen3.5-0.8B-GGUF|6ab461498e2023f6e3c1baea90a8f0fe38ab64d0|Qwen3.5-0.8B-Q8_0.gguf|Qwen/Qwen3.5-0.8B|2fc06364715b967f1860aea9cf38778875588b17|LICENSE

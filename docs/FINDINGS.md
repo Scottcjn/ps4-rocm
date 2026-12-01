@@ -608,6 +608,48 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
 - **Not covered yet:** hipMemset and 2D/3D copies never run on the PS4 (their kernels are now FLAT-free),
   scratch/spills, partial or multi-dim grids, long runs, real kernels.
 
+## 2m. Q4_0 mat-vec variants: lean dequant gives +13–18%. New micro models (2026-12-01, kernel #4, GTT 5632 MiB)
+
+**Shader variants.** All variants are in `prof/q40x/`: the patch is `q40x-on-rm.patch` on top of the rm-override tree, and the details are in `prof/q40x/README.md`.
+- They are selected by `GGML_VK_Q40_VARIANT`. When it is unset, the code is unchanged.
+- They passed `test-backend-ops` MUL_MAT / MUL_MAT_ID for q4_0 on the Victus 4070 (alone and in every combination) before the PS4 run.
+- The PS4 run (`prof/q40x/q40x-run.sh`) used tg64 with `-r 3` and a greedy 32-token text compare.
+- Hangs: 0 → 0. The default tree matched stock both before and after the variants, so there was no drift. `default2` was within 0.2% of `default`.
+
+| Variant | What it changes | Qwen3.5-4B Q4_0 tok/s | Qwen3-4B Q4_0 tok/s | Text |
+|---|---|---|---|---|
+| default (unset) | — | 24.55 | 28.60 | = stock |
+| **2** | lean dequant: one uint per 4 weight bytes, two masks, the −8 folded into one `8·Σb` term, per-thread base addressing | **27.81 (+13%)** | **33.69 (+18%)** | identical |
+| 3 | load-first, two K-steps per call | 24.30 (−1%) | 28.29 (−1%) | identical |
+| 2+3 | — | 26.56 (+8%) | 31.66 (+11%) | identical |
+| 1 | split-K: 256-thread (4-wave) workgroups instead of one 64-thread wave | 15.01 (−39%) | 16.38 (−43%) | identical |
+| 1+2 | — | 15.78 | 17.36 | identical |
+
+- **Reading.** On gfx7 the Q4_0 mat-vec is limited by instruction issue and address math, not by too few waves.
+  - Gfx7 compiler statistics for variant 2 (`prof/q40x/aco-gfx7-stats.txt`, RADV null device, Mesa 25.2.8): per 128 weights, 642 vs 773 ALU instructions, 40 vs 56 loads and 24 vs 36 waits. That trimming paid off directly.
+  - Splitting K across 4 waves (variant 1) adds a shared-memory reduction and a barrier per row group, which costs far more than the extra waves gain. That is the opposite of the §2k guess, so "more waves" is not the lever either. Fewer instructions per weight is.
+- **Combined with §2l.** Qwen3-4B Q4_0 with variant 2 runs at 33.7 tok/s, against 22.5 for the Q4_K_M we started with: about +50% on the same model and machine.
+- **Note.** The script printed "did not log the variant line" for each variant. That is harmless: llama-bench hides INFO logs. The speed changes show each variant was active.
+- **Next.** Variant 2 is worth upstreaming as the default for Q4_0 on AMD GCN without int8 dot. It first needs re-checking on current llama.cpp master, then re-running on another GCN chip.
+
+**New micro models (stock `~/llama.cpp-rm`, no variant; tg64 `-r 3`, pp512 `-r 2`).**
+- Downloads came from `prof/models/jobs-2026-11-30.txt` via `prof/q4w/fetch-q4_0.sh`. Each file is sha256-checked against its LFS oid and has a `LICENSE_RECEIPT.txt`. All are Apache-2.0 and ungated.
+- Candidate list and licence notes: `docs/research/micro-model-candidates-2026-11.md`.
+- Every model produced sensible greedy text, so all architectures work on this build.
+
+| Model | File | tg64 tok/s | pp512 tok/s |
+|---|---|---|---|
+| Qwen3.5-0.8B | Q4_0 | 87.7 | 1008 |
+| Qwen3.5-0.8B | Q8_0 | 86.1 | 1011 |
+| Qwen3.5-2B | Q4_0 | 51.8 | 435 |
+| MiniCPM5-2B | Q4_0 (bartowski) | 46.1 | 296 |
+| granite-4.2-3b | Q4_0 (IBM, no imatrix) | 32.3 | 189 |
+| FrogNano-4B-2609 (coding) | Q4_0 (bartowski, imatrix) | 24.8 | 171 |
+
+- At 0.8B, Q8_0 is as fast as Q4_0. A model that small is not limited by weight reads, so use Q8_0 there for quality.
+- FrogNano's GGUF card says MIT, while Microsoft's upstream says Apache-2.0. The receipt records both; the upstream licence governs.
+- Research notes for the next steps (ternary Q2_0 Bonsai-2 9B, a newer llama.cpp/Mesa, n-gram speculation, measuring the bandwidth ceiling): `docs/research/micro-device-methods-2026-11.md`.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -639,3 +681,5 @@ requires typing `YES`, so reboots don't wipe the install.
 7. ~~Wide-load q4_K shader~~ ❌ slower on gfx7, −7 to −18% (§2k). ✅ Q4_0 runs +24–27% faster than Q4_K_M; on the fair pair (Qwen3.5-4B, same quantizer) its PPL matches (9.06 vs 9.09, §2l). Prefer imatrix Q4_0.
 8. ~~More GPU memory~~ ✅ GTT 5.5 GiB via `ttm.pages_limit` (§2m): Qwen3.5-9B Q4_0 fully on GPU, 14.9 tok/s.
    Speculative decoding (MTP, draft model) ✅ tested, small gain at best (§2m). Open: cut per-token submission count.
+8. ✅ Q4_0 shader variant 2 (lean dequant) is +13–18% (§2m). Next: rebase onto current master, test on a second GCN chip, upstream it. ❌ The split-K / more-waves variant is −40%.
+9. Next from the research (§2m): Bonsai-2 9B ternary Q2_0 on a current llama.cpp build, n-gram speculation, and a bandwidth-ceiling microbenchmark.

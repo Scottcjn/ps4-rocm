@@ -1,0 +1,273 @@
+diff -ruN a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp	2026-11-27 17:18:53.315254865 -0600
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp	2026-11-30 17:45:24.590455233 -0600
+@@ -3324,6 +3324,40 @@
+         rm_override("GGML_VK_RM_IQ",   rm_iq,   16);
+     }
+ 
++    // q40x experiment: GGML_VK_Q40_VARIANT selects Q4_0 dequant mat-vec variants.
++    // Unset/empty = stock. Each digit 1..3 enables one variant; they can be combined ("1,2", "13").
++    //   1: split-K workgroups: always use the DMMV_WG_SIZE_LARGE pipeline (4 subgroups per
++    //      workgroup, hybrid subgroup+shared-memory reduction) for Q4_0, i.e. 4x the
++    //      wavefronts for the same rows. Stock AMD always uses one subgroup per workgroup.
++    //   2: lean dequant in the shader (Q40X_MODE bit 2).
++    //   3: load-first, two K-steps per call, independent accumulators (Q40X_MODE bit 1).
++    uint32_t q40x_mode = 0;
++    {
++        static const struct q40x_cfg { bool large_wg; uint32_t mode; } q40x = [] {
++            q40x_cfg c { false, 0 };
++            const char * s = getenv("GGML_VK_Q40_VARIANT");
++            if (s == nullptr || *s == '\0') {
++                return c;
++            }
++            for (const char * t = s; *t; ++t) {
++                switch (*t) {
++                    case '0': case ',': case ' ': case '+': break;
++                    case '1': c.large_wg = true; break;
++                    case '2': c.mode |= 2;       break;
++                    case '3': c.mode |= 1;       break;
++                    default:
++                        GGML_LOG_WARN("ggml_vulkan: ignoring GGML_VK_Q40_VARIANT=%s (expected digits 1..3)\n", s);
++                        return q40x_cfg { false, 0 };
++                }
++            }
++            GGML_LOG_INFO("ggml_vulkan: GGML_VK_Q40_VARIANT=%s (split-K wg=%d, lean dequant=%d, load-first x2=%d)\n",
++                          s, (int) c.large_wg, (int) ((c.mode & 2) != 0), (int) ((c.mode & 1) != 0));
++            return c;
++        }();
++        device->q40x_large_wg = q40x.large_wg;
++        q40x_mode = q40x.mode;
++    }
++
+     const bool use_subgroups = device->subgroup_arithmetic;
+     // The Imagination proprietary compiler rejects the subgroup-only dequant mul_mat_vec
+     // shaders that require a subgroup size >= 16; fall back to shared-memory reduction.
+@@ -3366,7 +3400,7 @@
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_BF16][i], "mul_mat_vec_bf16_f32_f32", arr_dmmv_bf16_f32_f32_len[reduc], arr_dmmv_bf16_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2, 1, 1}, {wg_size_subgroup, 2, i+1}, 1, false, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q1_0][i], "mul_mat_vec_q1_0_f32_f32", arr_dmmv_q1_0_f32_f32_len[reduc], arr_dmmv_q1_0_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q2_0][i], "mul_mat_vec_q2_0_f32_f32", arr_dmmv_q2_0_f32_f32_len[reduc], arr_dmmv_q2_0_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+-            ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q4_0][i], "mul_mat_vec_q4_0_f32_f32", arr_dmmv_q4_0_f32_f32_len[reduc], arr_dmmv_q4_0_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
++            ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q4_0][i], "mul_mat_vec_q4_0_f32_f32", arr_dmmv_q4_0_f32_f32_len[reduc], arr_dmmv_q4_0_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1, q40x_mode}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q4_1][i], "mul_mat_vec_q4_1_f32_f32", arr_dmmv_q4_1_f32_f32_len[reduc], arr_dmmv_q4_1_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q5_0][i], "mul_mat_vec_q5_0_f32_f32", arr_dmmv_q5_0_f32_f32_len[reduc], arr_dmmv_q5_0_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f32_f32[w][GGML_TYPE_Q5_1][i], "mul_mat_vec_q5_1_f32_f32", arr_dmmv_q5_1_f32_f32_len[reduc], arr_dmmv_q5_1_f32_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+@@ -3395,7 +3429,7 @@
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_BF16][i], "mul_mat_vec_bf16_f16_f32", arr_dmmv_bf16_f16_f32_len[reduc], arr_dmmv_bf16_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2, 1, 1}, {wg_size_subgroup, 2, i+1}, 1, false, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q1_0][i], "mul_mat_vec_q1_0_f16_f32", arr_dmmv_q1_0_f16_f32_len[reduc], arr_dmmv_q1_0_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q2_0][i], "mul_mat_vec_q2_0_f16_f32", arr_dmmv_q2_0_f16_f32_len[reduc], arr_dmmv_q2_0_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+-            ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q4_0][i], "mul_mat_vec_q4_0_f16_f32", arr_dmmv_q4_0_f16_f32_len[reduc], arr_dmmv_q4_0_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
++            ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q4_0][i], "mul_mat_vec_q4_0_f16_f32", arr_dmmv_q4_0_f16_f32_len[reduc], arr_dmmv_q4_0_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1, q40x_mode}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q4_1][i], "mul_mat_vec_q4_1_f16_f32", arr_dmmv_q4_1_f16_f32_len[reduc], arr_dmmv_q4_1_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q5_0][i], "mul_mat_vec_q5_0_f16_f32", arr_dmmv_q5_0_f16_f32_len[reduc], arr_dmmv_q5_0_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+             ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_f16_f32[w][GGML_TYPE_Q5_1][i], "mul_mat_vec_q5_1_f16_f32", arr_dmmv_q5_1_f16_f32_len[reduc], arr_dmmv_q5_1_f16_f32_data[reduc], "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, i+1}, 1, true, use_subgroups, force_subgroup_size);
+@@ -3470,7 +3504,7 @@
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_BF16], "mul_mat_vec_id_bf16_f32",       arr_dmmv_id_bf16_f32_f32_len[reduc],    arr_dmmv_id_bf16_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2, 1, 1}, {wg_size_subgroup, 2}, 1, false, use_subgroups, force_subgroup_size);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q1_0], "mul_mat_vec_id_q1_0_f32",       arr_dmmv_id_q1_0_f32_f32_len[reduc],    arr_dmmv_id_q1_0_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq}, 1, true, use_subgroups, force_subgroup_size);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q2_0], "mul_mat_vec_id_q2_0_f32",       arr_dmmv_id_q2_0_f32_f32_len[reduc],    arr_dmmv_id_q2_0_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq}, 1, true, use_subgroups, force_subgroup_size);
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q4_0], "mul_mat_vec_id_q4_0_f32",       arr_dmmv_id_q4_0_f32_f32_len[reduc],    arr_dmmv_id_q4_0_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq}, 1, true, use_subgroups, force_subgroup_size);
++        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q4_0], "mul_mat_vec_id_q4_0_f32",       arr_dmmv_id_q4_0_f32_f32_len[reduc],    arr_dmmv_id_q4_0_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq, 1, q40x_mode}, 1, true, use_subgroups, force_subgroup_size);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q4_1], "mul_mat_vec_id_q4_1_f32",       arr_dmmv_id_q4_1_f32_f32_len[reduc],    arr_dmmv_id_q4_1_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq}, 1, true, use_subgroups, force_subgroup_size);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q5_0], "mul_mat_vec_id_q5_0_f32",       arr_dmmv_id_q5_0_f32_f32_len[reduc],    arr_dmmv_id_q5_0_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq}, 1, true, use_subgroups, force_subgroup_size);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_Q5_1], "mul_mat_vec_id_q5_1_f32",       arr_dmmv_id_q5_1_f32_f32_len[reduc],    arr_dmmv_id_q5_1_f32_f32_data[reduc],    "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {2*rm_stdq, 1, 1}, {wg_size_subgroup, 2*rm_stdq}, 1, true, use_subgroups, force_subgroup_size);
+@@ -6364,6 +6398,10 @@
+         }
+     }
+ 
++    if (a_type == GGML_TYPE_Q4_0 && b_type != GGML_TYPE_Q8_1 && ctx->device->q40x_large_wg) {
++        dmmv_wg = DMMV_WG_SIZE_LARGE; // q40x variant 1 (split-K); the integer-dot q8_1 path is left alone
++    }
++
+     if (b_type == GGML_TYPE_Q8_1) {
+         if (ctx->device->vendor_id == VK_VENDOR_ID_INTEL) {
+             dmmv_wg = DMMV_WG_SIZE_SUBGROUP;
+@@ -6452,6 +6490,10 @@
+         }
+     }
+ 
++    if (a_type == GGML_TYPE_Q4_0 && b_type != GGML_TYPE_Q8_1 && ctx->device->q40x_large_wg) {
++        dmmv_wg = DMMV_WG_SIZE_LARGE; // q40x variant 1 (split-K); the integer-dot q8_1 path is left alone
++    }
++
+     if (b_type == GGML_TYPE_Q8_1) {
+         if (ctx->device->vendor_id == VK_VENDOR_ID_INTEL) {
+             dmmv_wg = DMMV_WG_SIZE_SUBGROUP;
+diff -ruN a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h	2026-11-26 09:39:46.891646356 -0600
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h	2026-11-30 17:45:17.496538158 -0600
+@@ -1071,6 +1071,8 @@
+     bool disable_graph_optimize;
+     bool xe_fa_support {};
+     bool disable_narrow_mul_mat;
++    // q40x experiment (GGML_VK_Q40_VARIANT): use the 4-subgroup (split-K) dmmv workgroup for Q4_0.
++    bool q40x_large_wg {};
+ 
+     std::unique_ptr<vk_memory_logger> memory_logger;
+ 
+diff -ruN a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp	2026-11-26 09:39:46.900646373 -0600
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp	2026-11-30 17:59:45.386233824 -0600
+@@ -138,6 +138,117 @@
+ }
+ #endif
+ 
++#if defined(DATA_A_Q4_0)
++// q40x experiment (PS4 / GCN2 tuning). Q40X_MODE is a specialization constant,
++// 0 (the default) keeps the stock iter() path above. Bits:
++//   1: load-first, two K-steps per call: every A (qs + scale) and B load of both
++//      steps and all rows is issued before any math, and step 2 accumulates into
++//      its own registers (independent FMA chains). More loads in flight per wave
++//      without changing the thread layout or the number of waves.
++//   2: lean dequant: the 4 qs bytes become one uint, nibbles are split with two
++//      0x0F0F0F0F masks and converted byte-wise (v_cvt_f32_ubyteN on AMD), and the
++//      -8 offset is folded into one per-column sum of B shared by all rows, instead
++//      of bitfield-extract + convert + subtract for every weight of every row. Block
++//      addresses are computed once per row and stepped by a constant.
++layout (constant_id = 3) const uint Q40X_MODE = 0;
++
++// lean addressing: per-thread bases, set once in compute_outputs (see q40x_init).
++uint q40x_a_base;            // block index of (first_row, iteration 0) for this thread
++uint q40x_row_blocks;        // blocks per row = ncols / QUANT_K
++uint q40x_b_base4[NUM_COLS]; // data_b_v4 index of b[iqs + 0..3] for iteration 0
++
++void q40x_init(const uint first_row, const uint tid) {
++    const uint col  = K_PER_ITER*tid;
++    const uint iqs  = (col % QUANT_K) / QUANT_R;
++    const uint iybs = col - col % QUANT_K;
++    q40x_row_blocks = p.ncols / QUANT_K;
++    q40x_a_base     = a_offset + first_row*q40x_row_blocks + col / QUANT_K;
++    [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++        q40x_b_base4[j] = (j*p.batch_stride_b + b_offset + iybs + iqs) / 4;
++    }
++}
++
++void q40x_iter(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], inout FLOAT_TYPE temp2[NUM_COLS][NUM_ROWS],
++               const uint first_row, const uint num_rows, const uint tid, const uint it0, const uint nsteps)
++{
++    const bool lean = (Q40X_MODE & 2) != 0;
++    // Same element mapping as iter() with K_PER_ITER == 8, QUANT_K == 32, QUANT_R == 2:
++    // thread tid covers bytes iqs..iqs+3 of one block, i.e. elements iqs..iqs+3 (low
++    // nibbles) and iqs+16..iqs+19 (high nibbles). One step = K_PER_ITER*BLOCK_SIZE columns.
++    const uint col0 = it0*K_PER_ITER*BLOCK_SIZE + K_PER_ITER*tid;
++    const uint iqs  = (col0 % QUANT_K) / QUANT_R; // identical for every step: K_PER_ITER*BLOCK_SIZE % QUANT_K == 0
++
++    // ---- issue all loads first ----
++    uint  qa[2][NUM_ROWS];
++    float dd[2][NUM_ROWS];
++    vec4  bl[2][NUM_COLS];
++    vec4  bh[2][NUM_COLS];
++    [[unroll]] for (uint s = 0; s < 2; ++s) {
++        if (s < nsteps) {
++            const uint col  = col0 + s*K_PER_ITER*BLOCK_SIZE;
++            const uint iybs = col - col % QUANT_K;
++            [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++                if (lean) {
++                    // (x + it*K_PER_ITER*BLOCK_SIZE)/4 == x/4 + it*K_PER_ITER*BLOCK_SIZE/4 and
++                    // (x + y_offset)/4 == x/4 + y_offset/4 exactly, as both addends are multiples of 4.
++                    const uint bi = q40x_b_base4[j] + (it0 + s)*((K_PER_ITER*BLOCK_SIZE)/4);
++                    bl[s][j] = vec4(data_b_v4[bi]);
++                    bh[s][j] = vec4(data_b_v4[bi + (QUANT_K/QUANT_R)/4]);
++                } else {
++                    bl[s][j] = vec4(data_b_v4[(j*p.batch_stride_b + b_offset + iybs + iqs) / 4]);
++                    bh[s][j] = vec4(data_b_v4[(j*p.batch_stride_b + b_offset + iybs + iqs + y_offset) / 4]);
++                }
++            }
++            uint ibi = first_row*p.ncols;
++            [[unroll]] for (uint n = 0; n < num_rows; ++n) {
++                // lean: block index = per-thread base + row stride + step (ncols is a multiple
++                // of QUANT_K for quantized A), no per-load (row*ncols + col)/QUANT_K. ACO on gfx7
++                // still forms ib*18 per load (no immediate-offset folding), see README.
++                const uint ib = lean ? (q40x_a_base + n*q40x_row_blocks + (it0 + s)*((K_PER_ITER*BLOCK_SIZE)/QUANT_K))
++                                     : (a_offset + (ibi + col) / QUANT_K);
++                ibi += p.ncols;
++                qa[s][n] = uint(data_a_packed16[ib].qs[iqs/2]) | (uint(data_a_packed16[ib].qs[iqs/2 + 1]) << 16);
++                dd[s][n] = float(data_a_packed16[ib].d);
++            }
++        }
++    }
++
++    // ---- math ----
++    [[unroll]] for (uint s = 0; s < 2; ++s) {
++        if (s < nsteps) {
++            [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++                const vec4 b_lo = bl[s][j]; // b[iqs + 0..3]
++                const vec4 b_hi = bh[s][j]; // b[iqs + 16..19]
++                const float bsum8 = 8.0f * dot(b_lo + b_hi, vec4(1.0f));
++                [[unroll]] for (uint n = 0; n < num_rows; ++n) {
++                    const uint q = qa[s][n];
++                    float rowtmp;
++                    if (lean) {
++                        const uint lo = q & 0x0F0F0F0Fu;
++                        const uint hi = (q >> 4) & 0x0F0F0F0Fu;
++                        const vec4 vlo = vec4(lo & 0xFFu, (lo >> 8) & 0xFFu, (lo >> 16) & 0xFFu, lo >> 24);
++                        const vec4 vhi = vec4(hi & 0xFFu, (hi >> 8) & 0xFFu, (hi >> 16) & 0xFFu, hi >> 24);
++                        rowtmp = dot(b_lo, vlo) + dot(b_hi, vhi) - bsum8;
++                    } else {
++                        // stock arithmetic (dequantize4 twice, then dot with interleaved B)
++                        const vec4 v  = vec4(q & 0xF, (q >> 4) & 0xF, (q >> 8) & 0xF, (q >> 12) & 0xF) - 8.0f;
++                        const vec4 v2 = vec4((q >> 16) & 0xF, (q >> 20) & 0xF, (q >> 24) & 0xF, q >> 28) - 8.0f;
++                        const vec4 bv0 = vec4(b_lo.x, b_hi.x, b_lo.y, b_hi.y);
++                        const vec4 bv1 = vec4(b_lo.z, b_hi.z, b_lo.w, b_hi.w);
++                        rowtmp = dot(bv0, v) + dot(bv1, v2);
++                    }
++                    if (s == 0) {
++                        temp[j][n]  += FLOAT_TYPE(rowtmp * dd[s][n]);
++                    } else {
++                        temp2[j][n] += FLOAT_TYPE(rowtmp * dd[s][n]);
++                    }
++                }
++            }
++        }
++    }
++}
++#endif
++
+ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+     const uint tid = gl_LocalInvocationID.x;
+ 
+@@ -166,6 +277,46 @@
+ 
+     uint i = 0;
+ 
++#if defined(DATA_A_Q4_0)
++    if (Q40X_MODE != 0) {
++        q40x_init(first_row, tid);
++        FLOAT_TYPE temp2[NUM_COLS][NUM_ROWS];
++        [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++            [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++                temp2[j][n] = FLOAT_TYPE(0);
++            }
++        }
++        // Same 4-iteration unroll as the stock loop: either 2 calls of 2 load-first
++        // steps, or 4 calls of 1 step.
++        while (i < unrolled_iters) {
++            if ((Q40X_MODE & 1) != 0) {
++                q40x_iter(temp, temp2, first_row, num_rows, tid, i,     2);
++                q40x_iter(temp, temp2, first_row, num_rows, tid, i + 2, 2);
++            } else {
++                [[unroll]] for (uint k = 0; k < 4; ++k) {
++                    q40x_iter(temp, temp2, first_row, num_rows, tid, i + k, 1);
++                }
++            }
++            i += 4;
++        }
++        if ((Q40X_MODE & 1) != 0 && i + 2 <= num_iters) {
++            q40x_iter(temp, temp2, first_row, num_rows, tid, i, 2);
++            i += 2;
++        }
++        while (i < num_iters) {
++            q40x_iter(temp, temp2, first_row, num_rows, tid, i, 1);
++            i++;
++        }
++        [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++            [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++                temp[j][n] += temp2[j][n];
++            }
++        }
++        reduce_result(temp, d_offset, first_row, num_rows, tid);
++        return;
++    }
++#endif
++
+ #if K_PER_ITER == 4
+     // If the K dimension is odd, we need lastiter==true on the last iteration
+     // so OOB is computed correctly. Skip some unrolling to make that happen.

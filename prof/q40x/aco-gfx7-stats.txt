@@ -1,0 +1,10 @@
+# ACO (Mesa 25.2.8, RADV null device RADV_FORCE_FAMILY=hawaii = gfx7, wave64), Q4_0 f32 dmmv, NUM_ROWS=4 (rm_stdq=2), NUM_COLS=1
+# main-loop = the 4x-unrolled K loop block (16 row-steps = 128 weights per thread); n=instructions
+SUBGROUP-wg64(stock-dispatch) shader-stock | VGPRs: 40 LDS size: 0 Subgroups per SIMD: 6 | main-loop: n= 882 vmem= 56 valu= 773 waitcnt= 36
+SUBGROUP-wg64(stock-dispatch) variant-2-lean | VGPRs: 48 LDS size: 0 Subgroups per SIMD: 5 | main-loop: n= 726 vmem= 40 valu= 642 waitcnt= 24
+SUBGROUP-wg64(stock-dispatch) variant-3-loadfirst | VGPRs: 64 LDS size: 0 Subgroups per SIMD: 4 | main-loop: n= 925 vmem= 40 valu= 857 waitcnt= 13
+SUBGROUP-wg64(stock-dispatch) variants-2+3 | VGPRs: 64 LDS size: 0 Subgroups per SIMD: 4 | main-loop: n= 713 vmem= 40 valu= 633 waitcnt= 22
+LARGE-wg256(variant-1) shader-stock | VGPRs: 40 LDS size: 4096 Subgroups per SIMD: 6 | main-loop: n= 880 vmem= 56 valu= 773 waitcnt= 34
+LARGE-wg256(variant-1) variant-2-lean | VGPRs: 48 LDS size: 4096 Subgroups per SIMD: 5 | main-loop: n= 724 vmem= 40 valu= 640 waitcnt= 24
+LARGE-wg256(variant-1) variant-3-loadfirst | VGPRs: 64 LDS size: 4096 Subgroups per SIMD: 4 | main-loop: n= 929 vmem= 40 valu= 856 waitcnt= 18
+LARGE-wg256(variant-1) variants-2+3 | VGPRs: 64 LDS size: 4096 Subgroups per SIMD: 4 | main-loop: n= 708 vmem= 40 valu= 634 waitcnt= 16
