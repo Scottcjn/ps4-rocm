@@ -727,6 +727,64 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
   - That matches our best 9B so far (Qwen3.5-9B with MTP, 14.9 tok/s, §2m GTT section) at 2.56 GB instead of ~5 GB. A Q2_0 mat-vec tune is the obvious follow-up.
 - **Next.** Upstream PR for the patch, which needs Scott's OK because it posts under his name. Then a second GCN chip if one turns up.
 
+## 2r. Lean Q2_0 mat-vec: Bonsai-2 9B 14.5 → 20.1 tok/s (+38%). LFM models run (2026-12-01, kernel #4, GTT 5632 MiB)
+
+- **Two variants were written by agents in parallel**, both on top of the §2q Q4_0 commit (master 1f1e6cb). Both are only in `mul_mat_vec.comp`; patches are in `prof/q20x/`.
+  - **A** (`q2_0-lean-a.patch`): same thread layout as stock, 8 weights per thread per step, one u16 qs load.
+    - Crumbs are split with `w = q | q<<12` and two `0x03030303` masks, then converted byte-wise.
+    - The −1 is folded into one `Σb` per column, shared by all rows.
+    - Addressing goes through a flat u16 view of the buffer from per-thread bases, so ACO stops rebuilding `ib*18` for every load.
+  - **B** (`q2_0-wide-b.patch`): 16 weights (4 qs bytes) per thread per step, only when NUM_COLS == 1.
+- **Static gfx7 counts** (RADV null device, Mesa 25.2.8), main loop per 128 weights per thread:
+
+  | | VGPRs | waves/SIMD | VALU | VMEM | s_waitcnt |
+  |---|---|---|---|---|---|
+  | stock | 40 | 6 | 751 | 56 | 35 |
+  | A | 40 | 6 | 506 | 40 | 20 |
+  | B | 48 | 5 | 428 | 24 | 17 |
+
+- **4070 (Vulkan, dmmv path).**
+  - Both variants pass `test-backend-ops` q2_0 MUL_MAT 123/123 and MUL_MAT_ID 78/78. I re-ran these myself, not only the agents.
+  - Sabotage checks: A at Σb×1.1 failed 25 of 123; B at ×1.5 failed every odd-k n=1 case.
+  - B was also tested with extra temporary k values (64·odd, up to 12352) for partial last steps.
+  - The 4070 can't separate them, because it is bandwidth-bound at n=1.
+- **PS4** (`prof/q20x/q20x-run.sh`, log `prof/q20x/logs/run.log`). Stock is `~/llama.cpp-master-q40`, whose Q2_0 path is stock. Variants were built incrementally in `~/llama.cpp-q20x`, and each variant's `libggml-vulkan.so` has a distinct md5.
+  - `test-backend-ops` q2_0 on the PS4: 123/123 and 78/78 for stock, A and B.
+  - Hangs 0 → 0.
+
+| Bonsai-2 9B Q2_0 | tg64 tok/s | text vs stock | pp512 |
+|---|---|---|---|
+| stock | 14.51 | — | 90.61 |
+| **A (lean, 8/thread)** | **20.05 (+38%)** | identical | 90.67 |
+| B (wide, 16/thread) | 16.98 (+17%) | identical | 90.65 |
+| stock again | 14.49 | identical | — |
+
+- **Reading.** Same lesson as Q4_0, but stronger: fewer instructions per weight *without losing occupancy* is the lever.
+  - B cuts more instructions than A but drops from 6 to 5 waves per SIMD, and it lands well behind A. That fits §2k (wide loads lost) and §2m (split-K lost).
+  - pp is unchanged, as expected, because prompt processing uses the matmul shaders, not mat-vec.
+  - At 20 tok/s, a 2.56 GB ternary 9B is now the fastest 9B on the console: Qwen3.5-9B Q4_0 + MTP is 14.9.
+  - Weight reads come to about 50 GB/s, against about 76 GB/s for Q4_0 Qwen3-4B, so there is still headroom. The remaining addressing cost is ~4 VALU per row-step.
+- **Reference for §2p (HIP).** q4_0 m=4096 n=1 k=14336 `test-backend-ops perf` on the PS4: stock master **399.5 µs**, lean Q4_0 (§2q) **319.0 µs**. So the lean shader is −20% on this kernel, and HIP k10 (324 µs) is ~19% faster than stock Vulkan.
+- **LFM models** (licence accepted by Scott 2026-12-01; receipts in each `~/models/LiquidAI__*` folder; fetch `prof/models/jobs-2026-12-01-lfm.txt`, commit 1509b76). Run on `~/llama.cpp-master-q40`, tg64 `-r 2`, pp512 `-r 1`, log `prof/models/lfm-logs/run.log`. Hangs 0 → 0.
+
+| Model | File | tg64 tok/s | pp512 | greedy text |
+|---|---|---|---|---|
+| LFM2.5-230M | Q8_0 | 226.5 | 3166 | sensible |
+| LFM2.5-350M | Q8_0 | 172.1 | 1973 | sensible |
+| LFM2.5-1.2B-Thinking | Q4_0 | 108.5 | 615 | sensible, but it hedges |
+| LFM3-1.7B | QAD Q4_0 | 69.9 | 424 | sensible |
+| LFM2.5-2.6B | QAD Q4_0 | 51.0 | 263 | sensible |
+| LFM2.5-8B-A1B (MoE, ~1B active) | Q4_0 | **59.2** | 299 | sensible |
+
+  - Every LFM architecture (lfm2, lfm2moe, LFM3) works on Vulkan on gfx7, which was "UNCONFIRMED" in the candidates doc.
+  - The 8B MoE runs at 59 tok/s, 4× Qwen3.5-9B, because only ~1B parameters are read per token. It is the best quality-per-speed option found so far, but quality has not been measured.
+  - The GPU-layer grep was empty again (log text differs). The speeds rule out the CPU.
+  - Licence: commercial use only while under USD 10M revenue (see the receipts).
+- **Next.**
+  - Fold A into the upstream PR, or make it a second PR after the Q4_0 one.
+  - Try the same treatment on Q8_0 and on the MoE `mul_mat_vec_id` path, which LFM 8B-A1B uses.
+  - Perplexity for Bonsai and LFM 8B-A1B.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux

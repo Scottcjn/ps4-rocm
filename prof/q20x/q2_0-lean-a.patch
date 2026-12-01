@@ -1,0 +1,102 @@
+From 66c488548a685a14f793ee224a63a9e1dd8eca04 Mon Sep 17 00:00:00 2001
+From: Scottcjn <121303252+Scottcjn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:33:08 -0600
+Subject: [PATCH] vulkan: leaner Q2_0 mat-vec dequant and addressing
+
+Same thread->weight mapping as the generic path (8 consecutive weights per
+thread per iteration). Each thread loads its 16-bit qs word and the fp16 d
+through a flat uint16 view of A, from per-thread bases plus a uniform
+row/iteration offset. The 8 crumbs are spread to bytes with one shift+or,
+split even/odd with two masks and converted byte-wise, and the -1 offset is
+applied once per column as sum(b), shared by all rows.
+
+On gfx7 (ACO, static) the 4x-unrolled main loop goes from 751 to 506 VALU
+and 56 to 40 VMEM per 128 weights per thread, with VGPRs unchanged (40).
+
+Assisted-by: Claude Opus 5.5
+---
+ .../vulkan-shaders/mul_mat_vec.comp           | 61 +++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+index 752cf90..0dc73cf 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+@@ -189,6 +189,65 @@ void iter_q4_0(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint num_rows, c
+ 
+ // All other types go through iter(); Q4_0 is redirected here so compute_outputs is unchanged.
+ #define ITER(temp, first_row, num_rows, tid, i, lastiter) iter_q4_0(temp, num_rows, tid, (i)/K_PER_ITER)
++#elif defined(DATA_A_Q2_0)
++// Q2_0 fast path, same thread->weight mapping as iter(): each thread handles 8
++// consecutive weights iqs..iqs+7 of one block, i.e. one uint16 of qs (blocks are
++// 18 bytes, so 16 bits is the widest aligned load). The 8 crumbs are spread to bytes
++// with one shift+or, split even/odd with two masks and converted byte-wise. The -1
++// offset is applied once per column as sum(b), shared by all rows. A is addressed as
++// a flat uint16 array from per-thread bases plus a uniform row/iteration offset, so
++// the per-load address is one add and one shift instead of rebuilding ib*18 + field.
++
++// A viewed as a flat uint16 array: a block is 9 uint16 (d, then qs[0..7]).
++layout (binding = 0) readonly buffer A_U16 {uint16_t data_a_u16[];};
++
++uint q2_0_q_base;            // data_a_u16 index of this thread's qs word, (first_row, iteration 0)
++uint q2_0_d_base;            // data_a_u16 index of that block's d
++uint q2_0_row_stride;        // uint16 per row
++uint q2_0_b_base4[NUM_COLS]; // data_b_v4 index of b[iqs + 0..3] for iteration 0
++
++void init_q2_0(const uint first_row, const uint tid) {
++    const uint col = K_PER_ITER*tid;
++    const uint row_blocks = p.ncols / QUANT_K;
++    q2_0_row_stride = 9*row_blocks;
++    q2_0_d_base     = 9*(a_offset + first_row*row_blocks + col / QUANT_K);
++    q2_0_q_base     = q2_0_d_base + 1 + (col % QUANT_K) / 8;
++    [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++        q2_0_b_base4[j] = (j*p.batch_stride_b + b_offset + col) / 4;
++    }
++}
++
++void iter_q2_0(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint num_rows, const uint it)
++{
++    [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++        // both addends are multiples of 4 (K_PER_ITER == 8), so the /4 splits exactly
++        const uint bi = q2_0_b_base4[j] + it*((K_PER_ITER*BLOCK_SIZE)/4);
++        const vec4 b0 = vec4(data_b_v4[bi]);     // b[iqs + 0..3]
++        const vec4 b1 = vec4(data_b_v4[bi + 1]); // b[iqs + 4..7]
++        // byte order of the even/odd words below: weights (0,4,2,6) and (1,5,3,7)
++        const vec4 b_ev = vec4(b0.x, b1.x, b0.z, b1.z);
++        const vec4 b_od = vec4(b0.y, b1.y, b0.w, b1.w);
++        const float bsum = dot(b0 + b1, vec4(1.0f));
++
++        [[unroll]] for (uint n = 0; n < num_rows; ++n) {
++            const uint off = n*q2_0_row_stride + it*(9*(K_PER_ITER*BLOCK_SIZE)/QUANT_K); // uniform
++            const uint q  = uint(data_a_u16[q2_0_q_base + off]);
++            const float d = unpackHalf2x16(uint(data_a_u16[q2_0_d_base + off])).x;
++
++            // bits 0..11 come only from q and bits 16..27 only from q<<12, so the low 2 bits
++            // of each byte hold crumbs 0,4,2,6 and, after >>2, crumbs 1,5,3,7.
++            const uint w  = q | (q << 12);
++            const uint ev = w & 0x03030303u;
++            const uint od = (w >> 2) & 0x03030303u;
++            const vec4 vev = vec4(ev & 0xFFu, (ev >> 8) & 0xFFu, (ev >> 16) & 0xFFu, ev >> 24);
++            const vec4 vod = vec4(od & 0xFFu, (od >> 8) & 0xFFu, (od >> 16) & 0xFFu, od >> 24);
++            const float rowtmp = dot(b_ev, vev) + dot(b_od, vod) - bsum;
++            temp[j][n] += FLOAT_TYPE(rowtmp * d);
++        }
++    }
++}
++
++#define ITER(temp, first_row, num_rows, tid, i, lastiter) iter_q2_0(temp, num_rows, (i)/K_PER_ITER)
+ #else
+ #define ITER(temp, first_row, num_rows, tid, i, lastiter) iter(temp, first_row, num_rows, tid, i, lastiter)
+ #endif
+@@ -205,6 +264,8 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+     y_offset = QUANT_R == 1 ? 1 : QUANT_K/2;
+ #if defined(DATA_A_Q4_0)
+     init_q4_0(first_row, tid);
++#elif defined(DATA_A_Q2_0)
++    init_q2_0(first_row, tid);
+ #endif
+ 
+     FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+-- 
+2.51.0
+

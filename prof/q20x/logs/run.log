@@ -1,0 +1,20 @@
+2026-12-01T05:02:44Z == GPU start hang0=0 patches=q2_0-lean-a q2_0-wide-b
+2026-12-01T05:02:54Z stock test-backend-ops MUL_MAT rc=0   123/123 tests passed fails=0
+2026-12-01T05:02:57Z stock test-backend-ops MUL_MAT_ID rc=0   78/78 tests passed fails=0
+2026-12-01T05:03:05Z q2_0-lean-a test-backend-ops MUL_MAT rc=0   123/123 tests passed fails=0
+2026-12-01T05:03:08Z q2_0-lean-a test-backend-ops MUL_MAT_ID rc=0   78/78 tests passed fails=0
+2026-12-01T05:03:17Z q2_0-wide-b test-backend-ops MUL_MAT rc=0   123/123 tests passed fails=0
+2026-12-01T05:03:20Z q2_0-wide-b test-backend-ops MUL_MAT_ID rc=0   78/78 tests passed fails=0
+2026-12-01T05:04:46Z bz.stock rc=0 tg64="14.511451" sd="0.027670"
+2026-12-01T05:05:26Z bz.q2_0-lean-a rc=0 tg64="20.052222" sd="0.057908"
+2026-12-01T05:05:36Z   text bz.q2_0-lean-a MATCHES bz.stock
+2026-12-01T05:06:00Z bz.q2_0-wide-b rc=0 tg64="16.975774" sd="0.034672"
+2026-12-01T05:06:13Z   text bz.q2_0-wide-b MATCHES bz.stock
+2026-12-01T05:06:41Z bz.stock2 rc=0 tg64="14.491789" sd="0.032387"
+2026-12-01T05:06:51Z   text bz.stock2 MATCHES bz.stock
+2026-12-01T05:07:12Z bz.stock pp512 rc=0 "90.613793" +- "0.002425"
+2026-12-01T05:07:34Z bz.q2_0-lean-a pp512 rc=0 "90.670262" +- "0.015919"
+2026-12-01T05:07:55Z bz.q2_0-wide-b pp512 rc=0 "90.654594" +- "0.002301"
+2026-12-01T05:07:59Z q4_0 4096x14336 perf llama.cpp-master: 399.48 us/run
+2026-12-01T05:08:03Z q4_0 4096x14336 perf llama.cpp-master-q40: 319.02 us/run
+2026-12-01T05:08:03Z == Q20XDONE hang 0->0

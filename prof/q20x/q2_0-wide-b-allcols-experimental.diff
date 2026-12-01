@@ -1,0 +1,162 @@
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+index 752cf90..bb7708e 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+@@ -7,7 +7,10 @@
+ 
+ layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+ 
+-#if !defined(DATA_A_F32) && !defined(DATA_A_F16) && !defined(DATA_A_BF16) && !defined(DATA_A_F8_E4M3)
++#if defined(DATA_A_Q2_0)
++// 16 weights (one 32-bit word of qs) per thread per step, see iter_q2_0()
++#define K_PER_ITER 16
++#elif !defined(DATA_A_F32) && !defined(DATA_A_F16) && !defined(DATA_A_BF16) && !defined(DATA_A_F8_E4M3)
+ #define K_PER_ITER 8
+ #else
+ #define K_PER_ITER 4
+@@ -42,6 +45,7 @@ vec4 load_b(const uint j, const uint iybs, const uint iqs, const bool lastiter,
+     }
+ }
+ 
++#if !defined(DATA_A_Q2_0) // Q2_0 uses iter_q2_0() below
+ void iter(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint first_row, const uint num_rows, const uint tid, const uint i, bool lastiter)
+ {
+     [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
+@@ -113,6 +117,7 @@ void iter(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint first_row, const
+         }
+     }
+ }
++#endif // !DATA_A_Q2_0
+ 
+ #if defined(DATA_A_F32) || defined(DATA_A_F16) || defined(DATA_A_BF16) || defined(DATA_A_F8_E4M3)
+ void iter_aligned_nonquant(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint first_row, const uint num_rows, const uint tid, const uint i)
+@@ -189,6 +194,106 @@ void iter_q4_0(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint num_rows, c
+ 
+ // All other types go through iter(); Q4_0 is redirected here so compute_outputs is unchanged.
+ #define ITER(temp, first_row, num_rows, tid, i, lastiter) iter_q4_0(temp, num_rows, tid, (i)/K_PER_ITER)
++#elif defined(DATA_A_Q2_0)
++// Q2_0 wide path. Each thread handles 16 consecutive weights of one block (4 qs bytes)
++// per step, twice the stock 8, so the per-weight cost of block addressing and of the
++// qs and d loads is halved. The 4 qs bytes are read as one 32-bit value (two u16 loads,
++// as qs is only 2-byte aligned in the 18-byte block); each crumb position is isolated
++// for all 4 bytes with one shift and one mask, and each weight is then one byte-select
++// convert. The -1 offset is applied once per column and row as -sum(b).
++// Tail: K_PER_ITER (16) divides QUANT_K (64) and every Q2_0 row length is a multiple
++// of QUANT_K, so a thread's 16 weights are either all inside the row or all past its
++// end; compute_outputs already drops the last step for threads past the end, so there
++// is no partial step and lastiter is not needed.
++//
++// A is read through a raw u16 view. A block is 9 u16 (d, then qs[0..7]), so a per-row
++// u16 index is kept in a register and advanced by a uniform step, instead of rebuilding
++// block_index*18 for every load.
++layout (binding = 0) readonly buffer A_Q2_0_U16 {uint16_t data_a_q2_0_u16[];};
++#define Q2_0_BLOCK_U16 9u
++
++uint q2_0_a_u16[NUM_ROWS];    // u16 index of this thread's first qs u16, row first_row+n, iteration 0
++uint q2_0_b_base4[NUM_COLS];  // data_b_v4 index of b[col + 0..3] for iteration 0
++
++void init_q2_0(const uint first_row, const uint tid) {
++    const uint col = K_PER_ITER*tid;
++    const uint row_blocks = p.ncols / QUANT_K;
++    // + 1 skips d; + (col % QUANT_K)/8 selects this thread's 4 qs bytes
++    const uint base = (a_offset + first_row*row_blocks + col / QUANT_K)*Q2_0_BLOCK_U16 + 1u + (col % QUANT_K)/8;
++    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++        q2_0_a_u16[n] = base + n*row_blocks*Q2_0_BLOCK_U16;
++    }
++    [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++        q2_0_b_base4[j] = (j*p.batch_stride_b + b_offset + col) / 4;
++    }
++}
++
++void iter_q2_0(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint num_rows, const uint it)
++{
++    // u16 index of the d of this thread's block, relative to the qs index
++    const uint d_rel = 1u + ((K_PER_ITER*gl_LocalInvocationID.x) % QUANT_K)/8;
++    const uint a_step = it*(((K_PER_ITER*BLOCK_SIZE)/QUANT_K)*Q2_0_BLOCK_U16);
++
++    // qs word and scale of every row first. The word is split by crumb position:
++    // byte k of c[n][i] = crumb i of qs byte k = weight 4k + i (value 0..3).
++    // All row loops below run to the constant NUM_ROWS so these arrays are only ever
++    // indexed statically (a runtime bound made NVIDIA put them in local memory); rows
++    // past num_rows (last workgroup only) are zero and their results are not stored.
++    uint  c[NUM_ROWS][4];
++    float d[NUM_ROWS];
++    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++        uint q = 0;
++        d[n] = 0.0f;
++        if (n < num_rows) {
++            const uint ia = q2_0_a_u16[n] + a_step;
++            q = pack32(u16vec2(data_a_q2_0_u16[ia], data_a_q2_0_u16[ia + 1]));
++            d[n] = unpackHalf2x16(uint(data_a_q2_0_u16[ia - d_rel])).x;
++        }
++        [[unroll]] for (uint i = 0; i < 4; ++i) {
++            c[n][i] = (q >> (2*i)) & 0x03030303u;
++        }
++    }
++
++    // Then the 16 weights in 4 groups of 4 (byte k of q = weights 4k..4k+3), so only a
++    // quarter of B per column is live at a time; this keeps register use at or below
++    // stock when several columns are processed.
++    float acc[NUM_COLS][NUM_ROWS];
++    float bsum[NUM_COLS];
++    [[unroll]] for (uint k = 0; k < 4; ++k) {
++        vec4 b[NUM_COLS];
++        [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++            // both addends are multiples of 4, so the /4 splits exactly
++            b[j] = vec4(data_b_v4[q2_0_b_base4[j] + it*((K_PER_ITER*BLOCK_SIZE)/4) + k]);
++            const float s = (b[j].x + b[j].y) + (b[j].z + b[j].w);
++            bsum[j] = k == 0 ? s : bsum[j] + s;
++        }
++        [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++            // weights 4k..4k+3 (a byte-select convert each)
++            const vec4 w = vec4((c[n][0] >> (8*k)) & 0xFFu, (c[n][1] >> (8*k)) & 0xFFu,
++                                (c[n][2] >> (8*k)) & 0xFFu, (c[n][3] >> (8*k)) & 0xFFu);
++            [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++                if (NUM_COLS == 1) {
++                    acc[j][n] = k == 0 ? dot(b[j], w) : fma(b[j].x, w.x, fma(b[j].y, w.y, fma(b[j].z, w.z, fma(b[j].w, w.w, acc[j][n]))));
++                } else {
++                    // no per-(column,row) partial sum kept across k: costs one fma per 4
++                    // weights, saves NUM_COLS*NUM_ROWS live registers
++                    temp[j][n] = fma(FLOAT_TYPE(dot(b[j], w)), FLOAT_TYPE(d[n]), temp[j][n]);
++                }
++            }
++        }
++    }
++    [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
++        [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++            if (NUM_COLS == 1) {
++                temp[j][n] = fma(FLOAT_TYPE(acc[j][n] - bsum[j]), FLOAT_TYPE(d[n]), temp[j][n]);
++            } else {
++                temp[j][n] = fma(FLOAT_TYPE(-bsum[j]), FLOAT_TYPE(d[n]), temp[j][n]);
++            }
++        }
++    }
++}
++
++#define ITER(temp, first_row, num_rows, tid, i, lastiter) iter_q2_0(temp, num_rows, (i)/K_PER_ITER)
+ #else
+ #define ITER(temp, first_row, num_rows, tid, i, lastiter) iter(temp, first_row, num_rows, tid, i, lastiter)
+ #endif
+@@ -205,6 +310,8 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+     y_offset = QUANT_R == 1 ? 1 : QUANT_K/2;
+ #if defined(DATA_A_Q4_0)
+     init_q4_0(first_row, tid);
++#elif defined(DATA_A_Q2_0)
++    init_q2_0(first_row, tid);
+ #endif
+ 
+     FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+@@ -219,7 +326,13 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+     if (num_iters * K_PER_ITER * BLOCK_SIZE + K_PER_ITER*tid < p.ncols) {
+         num_iters++;
+     }
++#if defined(DATA_A_Q2_0)
++    // a Q2_0 step is 16 weights, twice the stock 8: unroll half as far so the
++    // unrolled chunk (and the loads the compiler hoists for it) stays the same size
++    int unroll_count = 2;
++#else
+     int unroll_count = 4;
++#endif
+     uint unrolled_iters = num_iters & ~(unroll_count - 1);
+ 
+     uint i = 0;
