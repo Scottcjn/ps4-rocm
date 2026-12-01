@@ -71,3 +71,15 @@ GTT used after each run equal (no leak); no new kernel fault/timeout lines.
 
 ## G. Unaligned-load bug (before -unaligned-access-mode was turned off)
 kernel=k0 shape=k2560_n2560 max_rel_err=0.0673320934 status=FAIL   (clang merged byte loads of 18-byte blocks into an unaligned dwordx4; gfx7 returned wrong bytes, no fault)
+
+## H. Tuning on USWC memory (2026-12-01, later)
+k7 = k5 with 4 waves/workgroup; k8 = k7 + 2 tasks per iteration; k9 = k8 with 2 rows/wave; k10 = k5 with all R rows'
+loads issued before any math (wave-level row check, per-row base pointers); k11 = k10 with 2 rows. k10<8> spilled
+20 bytes to scratch on gfx701 and was dropped. GB/s (us/call):
+shape            k5            k7            k8            k9            k10            k11
+k14336_n4096     81.8 (404)    79.8 (415)    72.7 (456)    75.4 (439)    102.1 (324)    87.6 (378)
+k2560_n9728      82.5 (170)    78.5 (179)    64.4 (218)    61.5 (229)    92.1 (153)     83.1 (169)
+k9728_n2560      78.7 (179)    76.7 (183)    66.8 (210)    69.7 (202)    97.5 (144)     85.4 (165)
+k2560_n2560      62.1 (60)     61.8 (60)     51.9 (71)     53.1 (70)     76.4 (48.5)    68.6 (54)
+k2560_n151936    93.1 (2357)   87.5 (2509)   70.4 (3116)   65.3 (3361)   99.7 (2201)    89.8 (2442)
+All PASS (normalized error <= 4e-8), 0 new GPU trouble lines. Vulkan same shape (E): 319 us.

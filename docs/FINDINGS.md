@@ -615,7 +615,7 @@ Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql
     "partial grid" refusal never fires for its own blits. D2D runs no kernel: gfx7 copies go to ROCr's CPU copy.
 - **Not covered yet:** 2D/3D copies, scratch/spills, multi-dim grids, long runs, real kernels.
 
-## 2p. HIP Q4_0 mat-vec: 82–93 GB/s once weights are write-combined; Vulkan still 21% ahead (2026-12-01, kernel #4)
+## 2p. HIP Q4_0 mat-vec matches Vulkan once weights are write-combined: 324 vs 319 µs (2026-12-01, kernel #4)
 Standalone HIP benchmark `rocm/softaql/tests/hip-q40/` (Codex wrote k0–k3, Claude reviewed and added k4–k6), run through
 CLR + softaql. Every kernel matches a double-precision CPU reference on every shape (normalized error ≤ 1e-7, full −8..7
 weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softaql-hip-q40.log`.
@@ -625,6 +625,7 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
 | k2: one row per wave, repacked aligned blocks, `hipMalloc` (cached) | 18.0 | 16.4 | 18.4 | — |
 | k2, write-combined weights (`HSAKMT_PS4_USWC=1`) | 25.8 | 25.3 | 26.2 | 24.5 |
 | **k5: 4 rows per wave share x, block split over 4 lanes, write-combined** | **82.7** | **78.2** | **93.1** | **81.8** (404 µs) |
+| **k10: k5 with every row's loads issued before any math** | **92.1** | **97.5** | **99.7** | **102.1** (324 µs) |
 | Vulkan stock shader, same console (`test-backend-ops perf`, prefer-host) | | | | **~104** (319 µs) |
 
 - **`hipMalloc` memory caps every kernel at ~18 GB/s.** It is CPU-cached GTT, read through the snooped path (same cause
@@ -642,9 +643,15 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
   merged k0's byte loads of 18-byte Q4_0 blocks into one `buffer_load_dwordx4` from a 2-byte-aligned address; the result was
   6.7% wrong, with no fault. Fix: `-Xclang -target-feature -Xclang -unaligned-access-mode` (off). Every gfx7 HIP build should
   carry it; the hip-clr tests and CLR's runtime blit compile do not yet (they passed bit-exact, but are unaudited for this).
+- **Issue all loads first.** k5 checked `row < n` per row; the branches split the loop, so clang loaded one row, waited
+  (`s_waitcnt vmcnt(0)`), then the next: 4 serialized memory round trips per task. k10 checks rows once per wave and
+  loads all 4 rows' quants and scales before any math (10 loads back to back): +7–24%, and parity with Vulkan, whose
+  319 µs we compare against a HIP time that still includes ~15 µs of launch overhead. Things that did not help: 4 waves
+  per workgroup (k7, −2–6%: occupancy is not the limit), two tasks per iteration (k8/k9, −10–30%), 8 rows per wave
+  (spills to scratch).
 - **Per-launch overhead** is roughly 15 µs (small-shape k4: 59 µs for 3.7 MB). A decode token is ~200 mat-vecs, so ~3 ms per
   token before any kernel work: significant at 30+ tok/s.
-- **Next.** Close the 21% to Vulkan (more loads in flight, scales next to quants), then a real decode path. Stage 3's gate
+- **Next.** A real decode path (the other ops, launch overhead), since the mat-vec itself is no longer behind. Stage 3's gate
   (Qwen3-4B tok/s HIP vs Vulkan) is still open.
 
 ## 2m. Q4_0 mat-vec variants: lean dequant gives +13–18%. New micro models (2026-12-01, kernel #4, GTT 5632 MiB)

@@ -277,6 +277,143 @@ __global__ void q40_k4(const uint16_t* __restrict__ scales,
   if (lane < R && row0 + lane < n) y[row0 + lane] = partial[lane][0];
 }
 
+
+// One quarter-block task for R rows: 2 x loads shared, R quant dwords + R scales.
+template <int R>
+__device__ __forceinline__ void q40_task(const uint16_t* __restrict__ scales,
+                                         const uint32_t* __restrict__ quants,
+                                         float4 xl, float4 xh, int row0, int n,
+                                         int blocks, int ib, int sub, float (&sum)[R]) {
+  const float xsum = (xl.x + xl.y + xl.z + xl.w) + (xh.x + xh.y + xh.z + xh.w);
+#pragma unroll
+  for (int r = 0; r < R; ++r) {
+    const int row = row0 + r;
+    if (row < n) {
+      const size_t block = static_cast<size_t>(row) * blocks + ib;
+      const uint32_t q = quants[block * 4 + sub];
+      const float d = fp16_value(scales[block]);
+      float acc = static_cast<float>(q & 15) * xl.x;
+      acc += static_cast<float>((q >> 8) & 15) * xl.y;
+      acc += static_cast<float>((q >> 16) & 15) * xl.z;
+      acc += static_cast<float>((q >> 24) & 15) * xl.w;
+      acc += static_cast<float>((q >> 4) & 15) * xh.x;
+      acc += static_cast<float>((q >> 12) & 15) * xh.y;
+      acc += static_cast<float>((q >> 20) & 15) * xh.z;
+      acc += static_cast<float>(q >> 28) * xh.w;
+      sum[r] += d * (acc - 8.0f * xsum);
+    }
+  }
+}
+
+// k7/k8: k5's per-wave work (R rows share x, quarter-block tasks), but W
+// independent waves per workgroup.  With 64-thread workgroups the per-CU
+// workgroup limit caps occupancy at 16 of gfx7's 40 waves per CU; W=4 lifts
+// that cap.  UNROLL=2 (k8) loads two tasks' x before using either, putting
+// more independent memory requests in flight per wave.
+template <int R, int W, int UNROLL>
+__global__ void __launch_bounds__(64 * W)
+q40_k7(const uint16_t* __restrict__ scales, const uint32_t* __restrict__ quants,
+       const float4* __restrict__ x4, float* __restrict__ y, int n, int k) {
+  __shared__ float partial[W][R][kWave];
+  const int tid = static_cast<int>(workitem_x());
+  const int lane = tid & 63, wave = tid >> 6;
+  const int row0 = (static_cast<int>(workgroup_x()) * W + wave) * R;
+  const int blocks = k / 32, tasks = k / 8;
+  float sum[R];
+#pragma unroll
+  for (int r = 0; r < R; ++r) sum[r] = 0.0f;
+  int t = lane;
+  if (UNROLL == 2) {
+    for (; t + kWave < tasks; t += 2 * kWave) {
+      const int t2 = t + kWave;
+      const float4 xl0 = x4[(t >> 2) * 8 + (t & 3)], xh0 = x4[(t >> 2) * 8 + 4 + (t & 3)];
+      const float4 xl1 = x4[(t2 >> 2) * 8 + (t2 & 3)], xh1 = x4[(t2 >> 2) * 8 + 4 + (t2 & 3)];
+      q40_task<R>(scales, quants, xl0, xh0, row0, n, blocks, t >> 2, t & 3, sum);
+      q40_task<R>(scales, quants, xl1, xh1, row0, n, blocks, t2 >> 2, t2 & 3, sum);
+    }
+  }
+  for (; t < tasks; t += kWave) {
+    const float4 xl = x4[(t >> 2) * 8 + (t & 3)], xh = x4[(t >> 2) * 8 + 4 + (t & 3)];
+    q40_task<R>(scales, quants, xl, xh, row0, n, blocks, t >> 2, t & 3, sum);
+  }
+#pragma unroll
+  for (int r = 0; r < R; ++r) partial[wave][r][lane] = sum[r];
+  __syncthreads();
+  for (int offset = 32; offset > 0; offset >>= 1) {
+    if (lane < offset) {
+#pragma unroll
+      for (int r = 0; r < R; ++r) partial[wave][r][lane] += partial[wave][r][lane + offset];
+    }
+    __syncthreads();
+  }
+  if (lane < R && row0 + lane < n) y[row0 + lane] = partial[wave][lane][0];
+}
+
+
+// k10: k5's work split, but all R rows' loads are issued before any math.
+// k5 guards each row with `if (row < n)`, which splits the loop into basic
+// blocks, so clang issued one row's loads and waited on them (vmcnt(0))
+// before the next row: R serialized memory round trips per task.  Here the
+// row check is per wave (host guarantees n % R == 0 for this kernel), the
+// per-row base pointers are computed once, and within a row the quant dword
+// index is simply the task index t.
+template <int R>
+__global__ void q40_k10(const uint16_t* __restrict__ scales,
+                        const uint32_t* __restrict__ quants,
+                        const float4* __restrict__ x4,
+                        float* __restrict__ y, int n, int k) {
+  __shared__ float partial[R][kWave];
+  const int lane = static_cast<int>(workitem_x());
+  const int row0 = static_cast<int>(workgroup_x()) * R;
+  const int blocks = k / 32, tasks = k / 8;
+  const uint32_t* qrow[R];
+  const uint16_t* srow[R];
+#pragma unroll
+  for (int r = 0; r < R; ++r) {
+    qrow[r] = quants + static_cast<size_t>(row0 + r) * tasks;
+    srow[r] = scales + static_cast<size_t>(row0 + r) * blocks;
+  }
+  float sum[R];
+#pragma unroll
+  for (int r = 0; r < R; ++r) sum[r] = 0.0f;
+  if (row0 + R <= n) {
+    for (int t = lane; t < tasks; t += kWave) {
+      const int ib = t >> 2, sub = t & 3;
+      uint32_t q[R];
+      uint16_t sbits[R];
+#pragma unroll
+      for (int r = 0; r < R; ++r) { q[r] = qrow[r][t]; sbits[r] = srow[r][ib]; }
+      const float4 xl = x4[ib * 8 + sub];
+      const float4 xh = x4[ib * 8 + 4 + sub];
+      const float xsum8 = 8.0f * ((xl.x + xl.y + xl.z + xl.w) + (xh.x + xh.y + xh.z + xh.w));
+#pragma unroll
+      for (int r = 0; r < R; ++r) {
+        const uint32_t v = q[r];
+        float acc = static_cast<float>(v & 15) * xl.x;
+        acc += static_cast<float>((v >> 8) & 15) * xl.y;
+        acc += static_cast<float>((v >> 16) & 15) * xl.z;
+        acc += static_cast<float>((v >> 24) & 15) * xl.w;
+        acc += static_cast<float>((v >> 4) & 15) * xh.x;
+        acc += static_cast<float>((v >> 12) & 15) * xh.y;
+        acc += static_cast<float>((v >> 20) & 15) * xh.z;
+        acc += static_cast<float>(v >> 28) * xh.w;
+        sum[r] += fp16_value(sbits[r]) * (acc - xsum8);
+      }
+    }
+  }
+#pragma unroll
+  for (int r = 0; r < R; ++r) partial[r][lane] = sum[r];
+  __syncthreads();
+  for (int offset = 32; offset > 0; offset >>= 1) {
+    if (lane < offset) {
+#pragma unroll
+      for (int r = 0; r < R; ++r) partial[r][lane] += partial[r][lane + offset];
+    }
+    __syncthreads();
+  }
+  if (lane < R && row0 + lane < n) y[row0 + lane] = partial[lane][0];
+}
+
 struct Shape { const char* name; int k; int n; };
 constexpr Shape kShapes[] = {
     {"k2560_n2560", 2560, 2560},
@@ -287,7 +424,7 @@ constexpr Shape kShapes[] = {
     // for a same-machine comparison with Vulkan.
     {"k14336_n4096", 14336, 4096},
 };
-constexpr const char* kKernels[] = {"k0", "k1", "k2", "k3", "k4", "k5", "k6"};
+constexpr const char* kKernels[] = {"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10", "k11"};  // k10<8> spilled to scratch on gfx701: dropped
 
 struct FixedRng {
   uint32_t state = 0x51403430u;
@@ -397,6 +534,21 @@ void launch(const char* kernel, const uint8_t* w, const uint16_t* scales,
   else if (!std::strcmp(kernel, "k5"))
     q40_k4<4><<<(n + 3) / 4, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
                                    reinterpret_cast<const float4*>(x), y, n, k);
+  else if (!std::strcmp(kernel, "k10"))
+    q40_k10<4><<<n / 4, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+                              reinterpret_cast<const float4*>(x), y, n, k);
+  else if (!std::strcmp(kernel, "k11"))
+    q40_k10<2><<<n / 2, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+                              reinterpret_cast<const float4*>(x), y, n, k);
+  else if (!std::strcmp(kernel, "k7"))
+    q40_k7<4, 4, 1><<<(n + 15) / 16, 256>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+                                           reinterpret_cast<const float4*>(x), y, n, k);
+  else if (!std::strcmp(kernel, "k8"))
+    q40_k7<4, 4, 2><<<(n + 15) / 16, 256>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+                                           reinterpret_cast<const float4*>(x), y, n, k);
+  else if (!std::strcmp(kernel, "k9"))
+    q40_k7<2, 4, 2><<<(n + 7) / 8, 256>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+                                          reinterpret_cast<const float4*>(x), y, n, k);
   else
     q40_k4<8><<<(n + 7) / 8, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
                                    reinterpret_cast<const float4*>(x), y, n, k);
@@ -453,7 +605,7 @@ bool run_one(const char* kernel, const Shape& shape) {
   uint16_t* ds = nullptr;
   uint4* dq = nullptr;
   float *dx = nullptr, *dy = nullptr;
-  const bool repacked = kernel[1] >= '2';
+  const bool repacked = std::strcmp(kernel, "k0") && std::strcmp(kernel, "k1");
   if (repacked) {
     ds = alloc_weights<uint16_t>(scales.size() * sizeof(uint16_t));
     dq = alloc_weights<uint4>(quants.size() * sizeof(uint4));
@@ -525,7 +677,7 @@ bool valid_shape(const char* value) {
 int main(int argc, char** argv) {
   if (argc != 3 || !valid_kernel(argv[1]) || !valid_shape(argv[2])) {
     std::fprintf(stderr,
-                 "usage: q40mv k0|k1|k2|k3|k4|k5|k6|all "
+                 "usage: q40mv k0|k1|k2|k3|k4|k5|k6|k7|k8|k9|k10|k11|all "
                  "k2560_n2560|k2560_n9728|k9728_n2560|k2560_n151936|k14336_n4096|all\n");
     return 2;
   }

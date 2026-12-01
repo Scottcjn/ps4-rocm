@@ -34,7 +34,7 @@ tests=(
 for test_name in "${tests[@]}"; do
   kernel=${test_name%%:*}
   shape=${test_name#*:}
-  case "$kernel" in k0|k1|k2|k3|k4|k5|k6) ;; *) printf 'bad kernel in %s\n' "$test_name" >&2; exit 2;; esac
+  case "$kernel" in k0|k1|k2|k3|k4|k5|k6|k7|k8|k9|k10|k11) ;; *) printf 'bad kernel in %s\n' "$test_name" >&2; exit 2;; esac
   case "$shape" in
     k2560_n2560|k2560_n9728|k9728_n2560|k2560_n151936|k14336_n4096) ;;
     *) printf 'bad shape in %s\n' "$test_name" >&2; exit 2;;
