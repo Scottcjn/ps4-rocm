@@ -1,0 +1,193 @@
+diff --git a/hipamd/CMakeLists.txt b/hipamd/CMakeLists.txt
+index 98f37b9..c9d2be9 100755
+--- a/hipamd/CMakeLists.txt
++++ b/hipamd/CMakeLists.txt
+@@ -413,11 +413,12 @@ install(FILES ${PROJECT_BINARY_DIR}/include/hip/hip_version.h
+ if (NOT ${HIPCC_BIN_DIR} STREQUAL "")
+   file(TO_CMAKE_PATH "${HIPCC_BIN_DIR}" HIPCC_BIN_DIR)
+   if(EXISTS ${HIPCC_BIN_DIR})
+-    install(PROGRAMS ${HIPCC_BIN_DIR}/${HIPCC_EXECUTABLE} DESTINATION bin)
+-    install(PROGRAMS ${HIPCC_BIN_DIR}/${HIPCONFIG_EXECUTABLE} DESTINATION bin)
+-    install(PROGRAMS ${HIPCC_BIN_DIR}/hipcc.pl DESTINATION bin)
+-    install(PROGRAMS ${HIPCC_BIN_DIR}/hipconfig.pl DESTINATION bin)
+-    install(PROGRAMS ${HIPCC_BIN_DIR}/hipvars.pm DESTINATION bin)
++    # Newer hipcc is a compiled binary without the Perl helpers: install what exists.
++    foreach(_hipcc_file ${HIPCC_EXECUTABLE} ${HIPCONFIG_EXECUTABLE} hipcc.pl hipconfig.pl hipvars.pm)
++      if(EXISTS ${HIPCC_BIN_DIR}/${_hipcc_file})
++        install(PROGRAMS ${HIPCC_BIN_DIR}/${_hipcc_file} DESTINATION bin)
++      endif()
++    endforeach()
+ 
+     if(NOT UNIX)
+       install(PROGRAMS ${HIPCC_BIN_DIR}/hipcc.bat DESTINATION bin)
+diff --git a/rocclr/device/device.cpp b/rocclr/device/device.cpp
+index be66079..a025b02 100644
+--- a/rocclr/device/device.cpp
++++ b/rocclr/device/device.cpp
+@@ -122,6 +122,7 @@ std::pair<const Isa*, const Isa*> Isa::supportedIsas() {
+   //                                        Supported        Version       Features
+   //                                                                                    SIMD/ SIMD  Instr Bank    LDS     Mem
+   // Target ID                 HSAIL ID     ROC    PAL      Maj/Min/Stp   SRAMECC XNACK CU    Width Width Width   Size    Banks
++    {"gfx701",                 nullptr,     true,  false,   7,  0,  1,    NONE,   NONE, 4,    16,   1,    256,    64 * Ki, 32},
+     {"gfx801",                 nullptr,     true,  true,    8,  0,  1,    NONE,   ANY,  4,    16,   1,    256,    64 * Ki, 32},
+     {"gfx801:xnack-",          nullptr,     true,  false,   8,  0,  1,    NONE,   OFF,  4,    16,   1,    256,    64 * Ki, 32},
+     {"gfx801:xnack+",          "gfx801",    true,  true,    8,  0,  1,    NONE,   ON,   4,    16,   1,    256,    64 * Ki, 32},
+diff --git a/rocclr/device/devprogram.cpp b/rocclr/device/devprogram.cpp
+index 374ad23..2783c70 100644
+--- a/rocclr/device/devprogram.cpp
++++ b/rocclr/device/devprogram.cpp
+@@ -670,6 +670,15 @@ bool Program::compileImplLC(const std::string& sourceCode,
+   }
+   driverOptions.push_back("-mcode-object-version=" + std::to_string(options->oVariables->LCCodeObjectVersion));
+ 
++  // gfx7 (PS4): FLAT memory instructions hang.  The source->bitcode step fixes each
++  // function's target features, so the codegen-time option in linkImplLC alone has
++  // no effect (verified 2026-11-30: the runtime blit object still had 118 FLAT).
++  if (device().isa().versionMajor() == 7) {
++    for (const char* opt : {"-Xclang", "-target-feature", "-Xclang", "-flat-for-global"}) {
++      driverOptions.push_back(opt);
++    }
++  }
++
+   // Iterate through each source code and dump it into tmp
+   std::fstream f;
+   std::vector<std::string> headerFileNames(headers.size());
+@@ -1230,6 +1239,18 @@ bool Program::linkImplLC(amd::option::Options* options) {
+   codegenOptions.insert(codegenOptions.end(),
+       options->clangOptions.begin(), options->clangOptions.end());
+ 
++  // The PS4's gfx701 GPU hangs on FLAT memory instructions.  Apply the
++  // target feature at COMGR code generation so it also covers device
++  // libraries linked into CLR's internal blit kernels.  COMGR hands these to
++  // the clang driver, which rejects -mattr; use the cc1 target-feature form.
++  // This only stops global accesses from using FLAT: accesses through pointers
++  // that stay generic still emit FLAT, so audit the output (GPU_DUMP_CODE_OBJECT).
++  if (device().isa().versionMajor() == 7) {
++    for (const char* opt : {"-Xclang", "-target-feature", "-Xclang", "-flat-for-global"}) {
++      codegenOptions.push_back(opt);
++    }
++  }
++
+   // Temporarily disable problematic pass for some Adobe apps.
+   {
+     std::string appName = {};
+@@ -1274,6 +1295,11 @@ bool Program::linkImplLC(amd::option::Options* options) {
+   }
+ 
+   // Save the binary and type
++  // Lets the PS4 FLAT audit see code objects built here (e.g. CLR's blit kernels).
++  if (GPU_DUMP_CODE_OBJECT) {
++    dumpCodeObject(std::string{executable, executableSize});
++  }
++
+   clBinary()->saveBIFBinary(executable, executableSize);
+ 
+   // Destroy original memory with executable after compilation
+diff --git a/rocclr/device/rocm/rocblit.cpp b/rocclr/device/rocm/rocblit.cpp
+index 5c35ac9..780ee98 100644
+--- a/rocclr/device/rocm/rocblit.cpp
++++ b/rocclr/device/rocm/rocblit.cpp
+@@ -1661,6 +1661,18 @@ bool KernelBlitManager::readBuffer(device::Memory& srcMemory, void* dstHost,
+   amd::ScopedLock k(lockXferOps_);
+   bool result = false;
+ 
++  // softaql implements ROCr copies on the CPU for gfx7.  Never fall back to
++  // a CLR blit kernel here: a compiler regression that emits FLAT would hang
++  // the PS4 rather than return a copy error.
++  if (dev().isa().versionMajor() == 7) {
++    result = DmaBlitManager::readBuffer(srcMemory, dstHost, origin, size, entire, copyMetadata);
++    if (!result) {
++      LogError("gfx7 ROCr read copy failed; refusing unsafe blit-kernel fallback");
++    }
++    synchronize();
++    return result;
++  }
++
+   // Use host copy if memory has direct access
+   if (setup_.disableReadBuffer_ || (srcMemory.isHostMemDirectAccess() &&
+       !srcMemory.isCpuUncached())) {
+@@ -1791,6 +1803,15 @@ bool KernelBlitManager::writeBuffer(const void* srcHost, device::Memory& dstMemo
+   amd::ScopedLock k(lockXferOps_);
+   bool result = false;
+ 
++  if (dev().isa().versionMajor() == 7) {
++    result = DmaBlitManager::writeBuffer(srcHost, dstMemory, origin, size, entire, copyMetadata);
++    if (!result) {
++      LogError("gfx7 ROCr write copy failed; refusing unsafe blit-kernel fallback");
++    }
++    synchronize();
++    return result;
++  }
++
+   // Use host copy if memory has direct access
+   if (setup_.disableWriteBuffer_ || dstMemory.isHostMemDirectAccess() ||
+       gpuMem(dstMemory).IsPersistentDirectMap()) {
+@@ -2185,6 +2206,16 @@ bool KernelBlitManager::copyBuffer(device::Memory& srcMemory, device::Memory& ds
+                                    amd::CopyMetadata copyMetadata) const {
+   amd::ScopedLock k(lockXferOps_);
+   bool result = false;
++
++  if (dev().isa().versionMajor() == 7) {
++    result = DmaBlitManager::copyBuffer(srcMemory, dstMemory, srcOrigin, dstOrigin, sizeIn,
++                                        entire, copyMetadata);
++    if (!result) {
++      LogError("gfx7 ROCr device copy failed; refusing unsafe blit-kernel fallback");
++    }
++    synchronize();
++    return result;
++  }
+   bool p2p = false;
+   uint32_t blitWg = dev().settings().limit_blit_wg_;
+ 
+@@ -2494,6 +2525,12 @@ bool KernelBlitManager::streamOpsWait(device::Memory& memory, uint64_t value, si
+ // ================================================================================================
+ bool KernelBlitManager::batchMemOps(const void* paramArray, size_t paramSize,
+                                     uint32_t count) const {
++  // The batchMemOp blit kernel works on generic addresses, so it keeps FLAT
++  // instructions even when FLAT-for-global is off.  FLAT hangs gfx7 (PS4).
++  if (dev().isa().versionMajor() == 7) {
++    LogError("gfx7: hipStreamBatchMemOp is not supported (its kernel needs FLAT)");
++    return false;
++  }
+   amd::ScopedLock k(lockXferOps_);
+   bool result = false;
+   uint blitType = BatchMemOp;
+diff --git a/rocclr/device/rocm/rocdevice.cpp b/rocclr/device/rocm/rocdevice.cpp
+index 41b6419..01a2c73 100644
+--- a/rocclr/device/rocm/rocdevice.cpp
++++ b/rocclr/device/rocm/rocdevice.cpp
+@@ -626,8 +626,17 @@ bool Device::init() {
+       mg_sync_ = reinterpret_cast<address>(glb_ctx_->svmAlloc(kMGInfoSizePerDevice * devices.size(),
+         kMGInfoSizePerDevice, (CL_MEM_SVM_FINE_GRAIN_BUFFER | CL_MEM_SVM_ATOMICS)));
+       if (mg_sync_ == nullptr) {
+-        LogError("mgpu sync buffer alloc failed");
+-        return false;
++        // gfx7 has no fine-grain SVM atomics here.  This buffer only serves
++        // cooperative multi-device launches, which then fail at launch time.
++        bool allGfx7 = true;
++        for (auto dev : devices) {
++          allGfx7 = allGfx7 && (dev->isa().versionMajor() == 7);
++        }
++        if (!allGfx7) {
++          LogError("mgpu sync buffer alloc failed");
++          return false;
++        }
++        LogWarning("gfx7: no mgpu sync buffer; multi-device cooperative launches disabled");
+       }
+     }
+   }
+diff --git a/rocclr/device/rocm/rocvirtual.cpp b/rocclr/device/rocm/rocvirtual.cpp
+index cb17036..834862a 100755
+--- a/rocclr/device/rocm/rocvirtual.cpp
++++ b/rocclr/device/rocm/rocvirtual.cpp
+@@ -3317,6 +3317,10 @@ bool VirtualGPU::submitKernelInternal(const amd::NDRangeContainer& sizes,
+           bool multiGridSync = (vcmd != nullptr) ? vcmd->cooperativeMultiDeviceGroups() : false;
+           bool singleGridSync = (vcmd != nullptr) ? vcmd->cooperativeGroups() : false;
+           Device::MGSyncInfo* syncInfo = nullptr;
++          if (multiGridSync && dev().MGSync() == nullptr) {
++            LogError("Multi-device cooperative launch needs the mgpu sync buffer (absent on gfx7)");
++            return false;
++          }
+           if (multiGridSync) {
+             // Find CPU pointer to the right sync info structure. It should be after MGSyncData
+             syncInfo = reinterpret_cast<Device::MGSyncInfo*>(

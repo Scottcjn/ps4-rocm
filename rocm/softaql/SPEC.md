@@ -8,6 +8,7 @@ HIP, first step done 2026-11-30: a HIP kernel compiled by clang 20 for gfx701 (`
 device-libs, a generic-pointer helper included) has 0 FLAT instructions and ran bit-exact under softaql
 (`logs/softaql-hip3a-kfill.log`: 3 dispatches, 0/4096 wrong, 0 GPU trouble lines). Not CLR yet: next is
 comgr + device-libs (Arch ROCm 10.2 packages, which still ship gfx701 bitcode) and CLR with a gfx701 entry.
+HIP through CLR done 2026-11-30 (FINDINGS §2o, `STAGE3-NOTES.md`): hello + vadd bit-exact, 40/40 repeats, 0 hangs.
 
 ## Problem
 ROCr 6.4.4 runs on the Pro (`hsa_init` sees gfx701, FINDINGS §2c) but nothing dispatches: the Gladius MEC

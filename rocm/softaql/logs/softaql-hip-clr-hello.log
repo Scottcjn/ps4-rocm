@@ -1,0 +1,3 @@
+softaql: active (PM4 translation, timeout 5000 ms)
+devices=1 name=AMD GL-B2 gcn=gfx701 CUs=36 warp=64 global=5905580032
+hello: PASS

@@ -583,6 +583,30 @@ The §2c blocker (no AQL in the Gladius MEC firmware) is worked around in softwa
 - **Not covered:** HIP (CLR 6.4.4 has no gfx7 device entry), scratch kernels, `hsa_memory_copy` on the CPU
   fallback path, multi-dim grids, 64-bit signals, long runs, eviction while a soft queue is busy.
 
+## 2o. HIP runs on the PS4: CLR 6.4.4 over softaql (2026-11-30, kernel #4)
+HIP's runtime (CLR 6.4.4, built on the Pro) now runs real HIP programs on gfx701, through softaql (§2n).
+Details: `rocm/softaql/STAGE3-NOTES.md`, patches `rocm/softaql/clr-6.4.4-softaql-gfx7.patch` and
+`rocr-6.4.4-softaql.patch`, tests `rocm/softaql/tests/hip-clr/`.
+
+| Test (`HSA_SOFTAQL=1 HSA_ENABLE_SDMA=0`) | Result |
+|---|---|
+| `hello`: hipGetDeviceProperties, empty kernel, sync | PASS: gfx701, 36 CUs, wave64, 5.5 GiB |
+| `vadd`: hipMalloc, hipMemcpy H2D ×2, 4096×256 launch, hipMemcpy D2H | PASS: 1,048,576 floats bit-exact |
+| both, 20 more times each | 40/40 PASS |
+
+- 0 GPU trouble lines. Kernels: clang 23 `-x hip --offload-arch=gfx701` with the `-flat-for-global` target
+  feature, 0 FLAT (audited on the compiler's assembly; byte-compared with the embedded object).
+- Stack: CLR 6.4.4 + 6 small patches; comgr/device-libs from Arch's ROCm 10.2 packages, unpacked into a private
+  prefix (device-libs still ship gfx701 bitcode); our ROCr 6.4.4 + softaql. Two softaql bugs found by HIP and fixed
+  (exit-time queue destroy, CPU copies of pinned memory).
+- **FLAT, two lessons.** (1) LLVM cannot disassemble gfx7, so `llvm-objdump` audits silently check nothing; we scan
+  raw instruction words instead (`tests/flatscan.py`: FLAT's first dword has bits 31:26 = 110111). (2) FLAT-off
+  only covers pointers the compiler can prove global. CLR's own blit kernels, compiled at runtime, had 118 FLAT
+  instructions because the option was applied at the wrong compile step; fixed, and `batchMemOp` (generic
+  addresses, FLAT regardless) is refused on gfx7.
+- **Not covered yet:** confirming the fixed runtime blit object is FLAT-free on hardware (so: no hipMemset, 2D/3D
+  copies, or stream batch ops yet), scratch/spills, partial or multi-dim grids, long runs, real kernels.
+
 ## 4. Installing a test kernel from Linux (done on the Pro, 2026-11-25)
 
 The payload hardcodes `bzImage` (it checks USB0, then USB1, then `/data/linux/boot`). We swapped from the running Linux
@@ -601,7 +625,7 @@ requires typing `YES`, so reboots don't wipe the install.
 2. ~~Mesa ACO patch~~ ✅ (§2b): vkbisect 12/12 OK, llama.cpp runs.
 3. ROCr user space: ✅ `hsa_init` sees gfx701. ❌ Stock ROCr can't dispatch, because the MEC firmware has no AQL (§2c).
    ✅ pm4bridge dispatches clang kernels on PM4 queues instead (§2d), re-verified 2026-11-26 (§2g).
-   ~~Open: a HIP-like front end over pm4bridge.~~ ✅ softaql (§2n): stock HSA API dispatches via software AQL.
+   ~~Open: a HIP-like front end over pm4bridge.~~ ✅ softaql (§2n): stock HSA API dispatches via software AQL. HIP (CLR) runs over it (§2o).
    Open: HIP through CLR (gfx7 device entry, FLAT-free codegen), scratch.
 3b. ~~Fix the KFD queue hang under memory pressure (§2g)~~ ✅ fix 0006 (§2l): the queue survives evict/restore, 160/160 bit-exact. Open: a long soak run.
 3c. Explain the pp128 drop on the KFD kernel (1164 → 790, §2); tg is unchanged.

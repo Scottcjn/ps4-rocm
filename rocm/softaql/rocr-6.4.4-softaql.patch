@@ -53,7 +53,7 @@ index ff040a8..13e51dc 100644
    std::atomic<uint32_t> dynamicScratchState, exceptionState;
    enum { ERROR_HANDLER_DONE = 1, ERROR_HANDLER_TERMINATE = 2, ERROR_HANDLER_SCRATCH_RETRY = 4 };
 diff --git a/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp b/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp
-index 4191470..538abcf 100644
+index 4191470..403818b 100644
 --- a/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp
 +++ b/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp
 @@ -56,6 +56,10 @@
@@ -67,7 +67,7 @@ index 4191470..538abcf 100644
  
  #include "core/inc/runtime.h"
  #include "core/inc/amd_memory_region.h"
-@@ -76,6 +80,174 @@ namespace AMD {
+@@ -76,6 +80,177 @@ namespace AMD {
  
  #define SCRATCH_ALT_RATIO 4
  
@@ -206,14 +206,17 @@ index 4191470..538abcf 100644
 +  int64_t written_value;
 +};
 +
++// Intentionally leaked: queues can be destroyed from other libraries' exit-time
++// destructors (HIP/CLR tears down after these function-local statics would have
++// been destroyed, since they are first built on the first dispatch).
 +std::mutex& SoftInflightMutex() {
-+  static std::mutex mutex;
-+  return mutex;
++  static std::mutex* mutex = new std::mutex;
++  return *mutex;
 +}
 +
 +std::unordered_map<uint64_t, SoftInflightSignal>& SoftInflightSignals() {
-+  static std::unordered_map<uint64_t, SoftInflightSignal> signals;
-+  return signals;
++  static auto* signals = new std::unordered_map<uint64_t, SoftInflightSignal>;
++  return *signals;
 +}
 +
 +}  // namespace
@@ -242,7 +245,7 @@ index 4191470..538abcf 100644
  AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, ScratchInfo& scratch,
                     core::HsaEventCallback callback, void* err_data, bool is_kv)
      : Queue(agent->node_id(), agent->isMES() ? (MemoryRegion::AllocateGTTAccess | MemoryRegion::AllocateNonPaged) : 0),
-@@ -92,6 +264,15 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -92,6 +267,15 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
        is_kv_queue_(is_kv),
        pm4_ib_buf_(nullptr),
        pm4_ib_size_b_(0x1000),
@@ -258,7 +261,7 @@ index 4191470..538abcf 100644
        dynamicScratchState(0),
        exceptionState(0),
        suspended_(false),
-@@ -111,6 +292,15 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -111,6 +295,15 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
  
    // Identify doorbell semantics for this agent.
    doorbell_type_ = agent->properties().Capability.ui32.DoorbellType;
@@ -274,7 +277,7 @@ index 4191470..538abcf 100644
  
    // Queue size is a function of several restrictions.
    const uint32_t min_pkts = ComputeRingBufferMinPkts();
-@@ -120,6 +310,9 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -120,6 +313,9 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
    uint32_t queue_size_pkts = uint32_t(req_size_pkts);
    queue_size_pkts = Min(queue_size_pkts, max_pkts);
    queue_size_pkts = Max(queue_size_pkts, min_pkts);
@@ -284,7 +287,7 @@ index 4191470..538abcf 100644
  
    uint32_t queue_size_bytes = queue_size_pkts * sizeof(core::AqlPacket);
    if ((queue_size_bytes & (queue_size_bytes - 1)) != 0)
-@@ -142,6 +335,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -142,6 +338,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
  
    // Initialize and map a HW AQL queue.
    HsaQueueResource queue_rsrc = {0};
@@ -292,7 +295,7 @@ index 4191470..538abcf 100644
    queue_rsrc.Queue_read_ptr_aql = (uint64_t*)&amd_queue_.read_dispatch_id;
  
    if (doorbell_type_ == 2) {
-@@ -282,11 +476,38 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -282,11 +479,38 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
    // is a KFD queue. The debugger may access the aperture addresses, queue
    // scratch base, and queue type.
  
@@ -333,7 +336,7 @@ index 4191470..538abcf 100644
    } else {
      kmt_status = hsaKmtCreateQueueExt(node_id, HSA_QUEUE_COMPUTE_AQL, 100, priority_, 0, ring_buf_,
                                     ring_buf_alloc_bytes_, NULL, &queue_rsrc);
-@@ -295,13 +516,14 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -295,13 +519,14 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
      throw AMD::hsa_exception(HSA_STATUS_ERROR_OUT_OF_RESOURCES,
                               "Queue create failed at hsaKmtCreateQueue\n");
    // Complete populating the doorbell signal structure.
@@ -350,7 +353,7 @@ index 4191470..538abcf 100644
    MAKE_NAMED_SCOPE_GUARD(QueueGuard, [&]() { hsaKmtDestroyQueue(queue_id_); });
  
    amd_queue_.scratch_max_use_index = UINT64_MAX;
-@@ -353,6 +575,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -353,6 +578,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
    setPcieOrdering(agent->is_xgmi_cpu_gpu());
  
    PM4IBGuard.Dismiss();
@@ -358,7 +361,7 @@ index 4191470..538abcf 100644
    RingGuard.Dismiss();
    QueueGuard.Dismiss();
    EventGuard.Dismiss();
-@@ -399,6 +622,20 @@ AqlQueue::~AqlQueue() {
+@@ -399,6 +625,20 @@ AqlQueue::~AqlQueue() {
      }
    }
    agent_->system_deallocator()(pm4_ib_buf_);
@@ -379,7 +382,7 @@ index 4191470..538abcf 100644
  }
  
  void AqlQueue::Destroy() {
-@@ -472,6 +709,353 @@ uint64_t AqlQueue::AddWriteIndexRelease(uint64_t value) {
+@@ -472,6 +712,353 @@ uint64_t AqlQueue::AddWriteIndexRelease(uint64_t value) {
                       std::memory_order_release);
  }
  
@@ -733,7 +736,7 @@ index 4191470..538abcf 100644
  void AqlQueue::StoreRelaxed(hsa_signal_value_t value) {
    if (doorbell_type_ == 2) {
      // Hardware doorbell supports AQL semantics.
-@@ -479,6 +1063,25 @@ void AqlQueue::StoreRelaxed(hsa_signal_value_t value) {
+@@ -479,6 +1066,25 @@ void AqlQueue::StoreRelaxed(hsa_signal_value_t value) {
      return;
    }
  
@@ -759,7 +762,7 @@ index 4191470..538abcf 100644
    // Acquire spinlock protecting the legacy doorbell.
    while (atomic::Cas(&amd_queue_.legacy_doorbell_lock, 1U, 0U,
                       std::memory_order_acquire) != 0) {
-@@ -821,6 +1424,14 @@ int AqlQueue::CreateRingBufferFD(const char* ring_buf_shm_path,
+@@ -821,6 +1427,14 @@ int AqlQueue::CreateRingBufferFD(const char* ring_buf_shm_path,
  }
  
  void AqlQueue::Suspend() {
@@ -774,7 +777,7 @@ index 4191470..538abcf 100644
    suspended_ = true;
    auto err = hsaKmtUpdateQueue(queue_id_, 0, priority_, ring_buf_, ring_buf_alloc_bytes_, NULL);
    assert(err == HSAKMT_STATUS_SUCCESS && "hsaKmtUpdateQueue failed.");
-@@ -829,14 +1440,41 @@ void AqlQueue::Suspend() {
+@@ -829,14 +1443,41 @@ void AqlQueue::Suspend() {
  void AqlQueue::Resume() {
    if (suspended_) {
      suspended_ = false;
@@ -817,7 +820,7 @@ index 4191470..538abcf 100644
      auto err = hsaKmtDestroyQueue(queue_id_);
      assert(err == HSAKMT_STATUS_SUCCESS && "hsaKmtDestroyQueue failed.");
      atomic::Fence(std::memory_order_acquire);
-@@ -850,7 +1488,9 @@ hsa_status_t AqlQueue::SetPriority(HSA_QUEUE_PRIORITY priority) {
+@@ -850,7 +1491,9 @@ hsa_status_t AqlQueue::SetPriority(HSA_QUEUE_PRIORITY priority) {
    }
  
    priority_ = priority;
@@ -828,7 +831,7 @@ index 4191470..538abcf 100644
    return (err == HSAKMT_STATUS_SUCCESS ? HSA_STATUS_SUCCESS : HSA_STATUS_ERROR_OUT_OF_RESOURCES);
  }
  
-@@ -1554,7 +2194,25 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1554,7 +2197,25 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
    // Obtain a queue slot for a single AQL packet.
    uint64_t write_idx = queue->AddWriteIndexAcqRel(1);
  
@@ -854,7 +857,7 @@ index 4191470..538abcf 100644
      os::YieldThread();
    }
  
-@@ -1584,7 +2242,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1584,7 +2245,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
    hsa_signal_t local_signal = {0};
    hsa_status_t err;
  
@@ -863,7 +866,7 @@ index 4191470..538abcf 100644
      // Construct a set of PM4 to fit inside the AQL packet slot.
      uint32_t slot_dw_idx = 0;
  
-@@ -1623,7 +2281,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1623,7 +2284,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
      rel_mem[4] = 0;
      rel_mem[5] = 0;
      rel_mem[6] = 0;
@@ -872,7 +875,7 @@ index 4191470..538abcf 100644
      // Construct an AQL packet to jump to the PM4 IB.
      struct amd_aql_pm4_ib {
        uint16_t header;
-@@ -1674,7 +2332,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1674,7 +2335,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
    doorbell->StoreRelease(write_idx);
  
    // Wait for the packet to be consumed.
@@ -881,7 +884,7 @@ index 4191470..538abcf 100644
      // PS4 bring-up: bounded wait with diagnostics instead of spinning forever.
      const char* ps4_to = getenv("PS4_PM4_TIMEOUT_MS");
      uint64_t ps4_limit_ms = ps4_to ? strtoull(ps4_to, nullptr, 0) : 0;
-@@ -1703,9 +2361,35 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1703,9 +2364,35 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
      if (in_signal) hsa_signal_store_screlease(*in_signal, 0);
    } else if (!in_signal) {
      // On gfx9 and newer, if in_signal is not provided, we block and wait for own signal
@@ -920,7 +923,7 @@ index 4191470..538abcf 100644
      err = hsa_signal_destroy(local_signal);
      assert(ret == 0 && err == HSA_STATUS_SUCCESS);
    }
-@@ -2041,6 +2725,7 @@ void AqlQueue::InitScratchSRD() {
+@@ -2041,6 +2728,7 @@ void AqlQueue::InitScratchSRD() {
  }
  
  hsa_status_t AqlQueue::EnableGWS(int gws_slot_count) {
@@ -929,23 +932,44 @@ index 4191470..538abcf 100644
    auto status = hsaKmtAllocQueueGWS(queue_id_, gws_slot_count, &discard);
    if (status != HSAKMT_STATUS_SUCCESS) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
 diff --git a/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp b/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp
-index d93dbad..b49e40e 100644
+index d93dbad..9e76575 100644
 --- a/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp
 +++ b/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp
-@@ -970,6 +970,12 @@ hsa_status_t GpuAgent::PostToolsInit() {
+@@ -969,7 +969,33 @@ hsa_status_t GpuAgent::PostToolsInit() {
+   return HSA_STATUS_SUCCESS;
  }
  
++namespace {
++// softaql copies on the CPU.  A pinned (hsa_amd_memory_lock) buffer is handed to copies
++// by its GPU-side alias, which the CPU cannot dereference: map it back to the host address.
++const void* SoftCpuAddress(const void* ptr, size_t size) {
++  hsa_amd_pointer_info_t info = {};
++  info.size = sizeof(info);
++  if (core::Runtime::runtime_singleton_->PtrInfo(ptr, &info, nullptr, nullptr, nullptr) !=
++      HSA_STATUS_SUCCESS)
++    return ptr;
++  if (info.type != HSA_EXT_POINTER_TYPE_LOCKED || info.agentBaseAddress == nullptr ||
++      info.hostBaseAddress == nullptr || info.agentBaseAddress == info.hostBaseAddress)
++    return ptr;
++  const uintptr_t p = reinterpret_cast<uintptr_t>(ptr);
++  const uintptr_t agent = reinterpret_cast<uintptr_t>(info.agentBaseAddress);
++  if (p < agent || p - agent > info.sizeInBytes || size > info.sizeInBytes - (p - agent))
++    return ptr;
++  return static_cast<const char*>(info.hostBaseAddress) + (p - agent);
++}
++}  // namespace
++
  hsa_status_t GpuAgent::DmaCopy(void* dst, const void* src, size_t size) {
 +  if (AqlQueue::SoftModeEnabled() && isa_->GetMajorVersion() == 7) {
 +    // All PS4 KFD allocations used by this path are host-visible GTT.  The
 +    // gfx7 BlitKernel contains FLAT instructions and must not run in soft mode.
-+    memcpy(dst, src, size);
++    memcpy(const_cast<void*>(SoftCpuAddress(dst, size)), SoftCpuAddress(src, size), size);
 +    return HSA_STATUS_SUCCESS;
 +  }
    return blits_[BlitDevToDev]->SubmitLinearCopyCommand(dst, src, size);
  }
  
-@@ -1036,6 +1042,22 @@ hsa_status_t GpuAgent::DmaCopy(void* dst, core::Agent& dst_agent,
+@@ -1036,6 +1062,22 @@ hsa_status_t GpuAgent::DmaCopy(void* dst, core::Agent& dst_agent,
                                 size_t size,
                                 std::vector<core::Signal*>& dep_signals,
                                 core::Signal& out_signal) {
@@ -960,7 +984,7 @@ index d93dbad..b49e40e 100644
 +      }
 +      if (dependency->LoadAcquire() < 0) return HSA_STATUS_ERROR;
 +    }
-+    memcpy(dst, src, size);
++    memcpy(const_cast<void*>(SoftCpuAddress(dst, size)), SoftCpuAddress(src, size), size);
 +    out_signal.AddRelaxed(-1);
 +    return HSA_STATUS_SUCCESS;
 +  }
@@ -968,7 +992,7 @@ index d93dbad..b49e40e 100644
    // Recommended SDMA engine copies only have gang factor 1
    uint32_t rec_sdma_eng = ffs(rec_sdma_eng_id_peers_info_[dst_agent.public_handle().handle]);
  
-@@ -1135,6 +1157,9 @@ hsa_status_t GpuAgent::DmaCopyOnEngine(void* dst, core::Agent& dst_agent,
+@@ -1135,6 +1177,9 @@ hsa_status_t GpuAgent::DmaCopyOnEngine(void* dst, core::Agent& dst_agent,
                                 core::Signal& out_signal,
                                 int engine_offset,
                                 bool force_copy_on_sdma) {
@@ -978,7 +1002,7 @@ index d93dbad..b49e40e 100644
    // At this point it is guaranteed that one of
    // the two devices is a GPU, potentially both
    assert(((src_agent.device_type() == core::Agent::kAmdGpuDevice) ||
-@@ -1260,6 +1285,10 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
+@@ -1260,6 +1305,10 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
                                     const hsa_dim3_t* range, hsa_amd_copy_direction_t dir,
                                     std::vector<core::Signal*>& dep_signals,
                                     core::Signal& out_signal) {
@@ -989,7 +1013,7 @@ index d93dbad..b49e40e 100644
    if (isa_->GetMajorVersion() < 9) return HSA_STATUS_ERROR_INVALID_AGENT;
  
    SetCopyRequestRefCount(true);
-@@ -1285,6 +1314,11 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
+@@ -1285,6 +1334,11 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
  }
  
  hsa_status_t GpuAgent::DmaFill(void* ptr, uint32_t value, size_t count) {
@@ -1001,7 +1025,7 @@ index d93dbad..b49e40e 100644
    return blits_[BlitDevToDev]->SubmitLinearFillCommand(ptr, value, count);
  }
  
-@@ -1671,6 +1705,8 @@ hsa_status_t GpuAgent::QueueCreate(size_t size, hsa_queue_type32_t queue_type,
+@@ -1671,6 +1725,8 @@ hsa_status_t GpuAgent::QueueCreate(size_t size, hsa_queue_type32_t queue_type,
                                     core::Queue** queue) {
    // Handle GWS queues.
    if (queue_type == HSA_QUEUE_TYPE_COOPERATIVE) {
@@ -1010,7 +1034,7 @@ index d93dbad..b49e40e 100644
      ScopedAcquire<KernelMutex> lock(&gws_queue_.lock_);
      auto ret = (*gws_queue_.queue_).get();
      if (ret != nullptr) {
-@@ -2282,6 +2318,16 @@ void GpuAgent::BindTrapHandler() {
+@@ -2282,6 +2338,16 @@ void GpuAgent::BindTrapHandler() {
  }
  
  void GpuAgent::InvalidateCodeCaches(void *ptr, size_t size) {
