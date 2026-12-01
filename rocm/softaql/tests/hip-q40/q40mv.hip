@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,9 @@ namespace {
 
 constexpr int kWave = 64;
 constexpr int kWarmups = 5;
-constexpr int kRepeats = 50;
+constexpr int kDefaultRepeats = 50;  // launches per timing batch; Q40_REPEATS overrides
+constexpr int kBatches = 5;          // timing batches; min and median are reported
+constexpr double kMaxRelErr = 1.0e-6;  // |got - ref| / sum|d*(q-8)*x| per row
 
 __device__ __forceinline__ float fp16_value(uint16_t bits) {
   _Float16 value;
@@ -353,10 +356,15 @@ q40_k7(const uint16_t* __restrict__ scales, const uint32_t* __restrict__ quants,
 // k10: k5's work split, but all R rows' loads are issued before any math.
 // k5 guards each row with `if (row < n)`, which splits the loop into basic
 // blocks, so clang issued one row's loads and waited on them (vmcnt(0))
-// before the next row: R serialized memory round trips per task.  Here the
-// row check is per wave (host guarantees n % R == 0 for this kernel), the
-// per-row base pointers are computed once, and within a row the quant dword
-// index is simply the task index t.
+// before the next row: R serialized memory round trips per task.  Here there
+// is no row check around the loads at all: the per-row base pointers are
+// computed once, and within a row the quant dword index is simply the task
+// index t.
+// Row tail (n % R != 0): the host rounds the grid up to (n + R - 1) / R and the
+// base-pointer row is clamped to n - 1, so tail slots load a valid duplicate
+// of the last row and only the y write is guarded.  The loop body stays one
+// basic block.  K must be a multiple of 32 (checked on the host); K/8 need not
+// be a multiple of 64: the loop bound is per lane.
 template <int R>
 __global__ void q40_k10(const uint16_t* __restrict__ scales,
                         const uint32_t* __restrict__ quants,
@@ -370,35 +378,34 @@ __global__ void q40_k10(const uint16_t* __restrict__ scales,
   const uint16_t* srow[R];
 #pragma unroll
   for (int r = 0; r < R; ++r) {
-    qrow[r] = quants + static_cast<size_t>(row0 + r) * tasks;
-    srow[r] = scales + static_cast<size_t>(row0 + r) * blocks;
+    const int row = row0 + r < n ? row0 + r : n - 1;  // clamp: tail slots repeat the last row
+    qrow[r] = quants + static_cast<size_t>(row) * tasks;
+    srow[r] = scales + static_cast<size_t>(row) * blocks;
   }
   float sum[R];
 #pragma unroll
   for (int r = 0; r < R; ++r) sum[r] = 0.0f;
-  if (row0 + R <= n) {
-    for (int t = lane; t < tasks; t += kWave) {
-      const int ib = t >> 2, sub = t & 3;
-      uint32_t q[R];
-      uint16_t sbits[R];
+  for (int t = lane; t < tasks; t += kWave) {
+    const int ib = t >> 2, sub = t & 3;
+    uint32_t q[R];
+    uint16_t sbits[R];
 #pragma unroll
-      for (int r = 0; r < R; ++r) { q[r] = qrow[r][t]; sbits[r] = srow[r][ib]; }
-      const float4 xl = x4[ib * 8 + sub];
-      const float4 xh = x4[ib * 8 + 4 + sub];
-      const float xsum8 = 8.0f * ((xl.x + xl.y + xl.z + xl.w) + (xh.x + xh.y + xh.z + xh.w));
+    for (int r = 0; r < R; ++r) { q[r] = qrow[r][t]; sbits[r] = srow[r][ib]; }
+    const float4 xl = x4[ib * 8 + sub];
+    const float4 xh = x4[ib * 8 + 4 + sub];
+    const float xsum8 = 8.0f * ((xl.x + xl.y + xl.z + xl.w) + (xh.x + xh.y + xh.z + xh.w));
 #pragma unroll
-      for (int r = 0; r < R; ++r) {
-        const uint32_t v = q[r];
-        float acc = static_cast<float>(v & 15) * xl.x;
-        acc += static_cast<float>((v >> 8) & 15) * xl.y;
-        acc += static_cast<float>((v >> 16) & 15) * xl.z;
-        acc += static_cast<float>((v >> 24) & 15) * xl.w;
-        acc += static_cast<float>((v >> 4) & 15) * xh.x;
-        acc += static_cast<float>((v >> 12) & 15) * xh.y;
-        acc += static_cast<float>((v >> 20) & 15) * xh.z;
-        acc += static_cast<float>(v >> 28) * xh.w;
-        sum[r] += fp16_value(sbits[r]) * (acc - xsum8);
-      }
+    for (int r = 0; r < R; ++r) {
+      const uint32_t v = q[r];
+      float acc = static_cast<float>(v & 15) * xl.x;
+      acc += static_cast<float>((v >> 8) & 15) * xl.y;
+      acc += static_cast<float>((v >> 16) & 15) * xl.z;
+      acc += static_cast<float>((v >> 24) & 15) * xl.w;
+      acc += static_cast<float>((v >> 4) & 15) * xh.x;
+      acc += static_cast<float>((v >> 12) & 15) * xh.y;
+      acc += static_cast<float>((v >> 20) & 15) * xh.z;
+      acc += static_cast<float>(v >> 28) * xh.w;
+      sum[r] += fp16_value(sbits[r]) * (acc - xsum8);
     }
   }
 #pragma unroll
@@ -423,6 +430,14 @@ constexpr Shape kShapes[] = {
     // Same shape as llama.cpp test-backend-ops' MUL_MAT q4_0 perf case (m=4096, k=14336),
     // for a same-machine comparison with Vulkan.
     {"k14336_n4096", 14336, 4096},
+    // Ragged shapes: N not a multiple of the rows-per-wave factors (4097 = 4*1024 + 1,
+    // 1027 = 4*256 + 3) and K/8 not a multiple of 64 (2592/8 = 324 tasks, 81 blocks).
+    // Qwen3-4B attention shapes (Q, K/V, O) for comparison with Vulkan per-op times.
+    {"k2560_n4096", 2560, 4096},
+    {"k2560_n1024", 2560, 1024},
+    {"k4096_n2560", 4096, 2560},
+    {"k2592_n4097", 2592, 4097},
+    {"k2560_n1027", 2560, 1027},
 };
 constexpr const char* kKernels[] = {"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10", "k11"};  // k10<8> spilled to scratch on gfx701: dropped
 
@@ -435,6 +450,7 @@ struct FixedRng {
     return state;
   }
   float unit16() { return static_cast<float>(next() & 0xffffu) * (1.0f / 65535.0f); }
+  float signed16() { return 2.0f * unit16() - 1.0f; }  // -1..1
 };
 
 void hip_check(hipError_t error, const char* call) {
@@ -494,28 +510,40 @@ float half_to_float(uint16_t h) {
 // Weight allocation (Q40_ALLOC env): "dev" = hipMalloc (KFD default: CPU-cached GTT on
 // the PS4, read through the snooped path, ~18 GB/s); "wc" = hipHostMalloc write-combined
 // + mapped (device pointer of the host allocation); "uc" = hipExtMallocWithFlags uncached.
+// For "wc" the host pointer (what hipHostFree needs) and the device pointer (what the
+// kernel and hipMemcpy use) can differ, so both are kept.
 template <class T>
-T* alloc_weights(size_t bytes) {
+struct Weights {
+  T* dev = nullptr;
+  void* host = nullptr;  // non-null only for a hipHostMalloc allocation
+};
+template <class T>
+Weights<T> alloc_weights(size_t bytes) {
   const char* mode = std::getenv("Q40_ALLOC");
+  Weights<T> out;
   void* p = nullptr;
   if (mode && !std::strcmp(mode, "wc")) {
     HIP_CHECK(hipHostMalloc(&p, bytes, hipHostMallocWriteCombined | hipHostMallocMapped));
     void* dp = nullptr;
     HIP_CHECK(hipHostGetDevicePointer(&dp, p, 0));
     if (dp != p) std::fprintf(stderr, "note: wc device pointer %p != host %p\n", dp, p);
-    return static_cast<T*>(dp);
+    out.host = p;
+    out.dev = static_cast<T*>(dp);
+    return out;
   }
   if (mode && !std::strcmp(mode, "uc")) {
     HIP_CHECK(hipExtMallocWithFlags(&p, bytes, hipDeviceMallocUncached));
-    return static_cast<T*>(p);
+  } else {
+    HIP_CHECK(hipMalloc(&p, bytes));
   }
-  HIP_CHECK(hipMalloc(&p, bytes));
-  return static_cast<T*>(p);
+  out.dev = static_cast<T*>(p);
+  return out;
 }
-void free_weights(void* p) {
-  const char* mode = std::getenv("Q40_ALLOC");
-  if (mode && !std::strcmp(mode, "wc")) HIP_CHECK(hipHostFree(p));
-  else HIP_CHECK(hipFree(p));
+template <class T>
+void free_weights(Weights<T>& weights) {
+  if (weights.host) HIP_CHECK(hipHostFree(weights.host));
+  else if (weights.dev) HIP_CHECK(hipFree(weights.dev));
+  weights = Weights<T>();
 }
 
 void launch(const char* kernel, const uint8_t* w, const uint16_t* scales,
@@ -535,10 +563,10 @@ void launch(const char* kernel, const uint8_t* w, const uint16_t* scales,
     q40_k4<4><<<(n + 3) / 4, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
                                    reinterpret_cast<const float4*>(x), y, n, k);
   else if (!std::strcmp(kernel, "k10"))
-    q40_k10<4><<<n / 4, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+    q40_k10<4><<<(n + 3) / 4, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
                               reinterpret_cast<const float4*>(x), y, n, k);
   else if (!std::strcmp(kernel, "k11"))
-    q40_k10<2><<<n / 2, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
+    q40_k10<2><<<(n + 1) / 2, 64>>>(scales, reinterpret_cast<const uint32_t*>(quants),
                               reinterpret_cast<const float4*>(x), y, n, k);
   else if (!std::strcmp(kernel, "k7"))
     q40_k7<4, 4, 1><<<(n + 15) / 16, 256>>>(scales, reinterpret_cast<const uint32_t*>(quants),
@@ -554,8 +582,50 @@ void launch(const char* kernel, const uint8_t* w, const uint16_t* scales,
                                    reinterpret_cast<const float4*>(x), y, n, k);
 }
 
+// Launch-per-batch count for timing: Q40_REPEATS (default 50, 1..100000).
+int timing_repeats() {
+  const char* text = std::getenv("Q40_REPEATS");
+  if (!text || !*text) return kDefaultRepeats;
+  char* end = nullptr;
+  const long value = std::strtol(text, &end, 10);
+  if (*end || value < 1 || value > 100000) {
+    std::fprintf(stderr, "Q40_REPEATS=%s is not an integer in 1..100000\n", text);
+    std::exit(2);
+  }
+  return static_cast<int>(value);
+}
+
+// Read y back and compare every row.  Returns the largest normalized error, or
+// NaN if any row is non-finite (unwritten rows are NaN-poisoned by the caller)
+// or cannot be normalized, so a caller's `!(err <= gate)` test fails.
+double check_result(float* dy, std::vector<float>& got, const std::vector<double>& reference,
+                    const std::vector<double>& magnitude, int* bad_row) {
+  HIP_CHECK(hipMemcpy(got.data(), dy, got.size() * sizeof(float), hipMemcpyDeviceToHost));
+  double max_relative = 0.0;
+  *bad_row = -1;
+  for (size_t row = 0; row < got.size(); ++row) {
+    const double relative = std::abs(static_cast<double>(got[row]) - reference[row]) /
+                            magnitude[row];
+    // std::max would silently drop a NaN; test finiteness explicitly.
+    if (!std::isfinite(got[row]) || !std::isfinite(relative)) {
+      *bad_row = static_cast<int>(row);
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    if (relative > max_relative) { max_relative = relative; *bad_row = static_cast<int>(row); }
+  }
+  return max_relative;
+}
+
 bool run_one(const char* kernel, const Shape& shape) {
   const int k = shape.k, n = shape.n, blocks = k / 32;
+  if (n < 1 || k < 32 || k % 32 != 0) {
+    // Q4_0 blocks hold 32 weights; the kernels compute k / 32 and k / 8 and
+    // would silently truncate anything else.
+    std::fprintf(stderr, "kernel=%s shape=%s: need N >= 1 and K a positive multiple of 32 "
+                 "(got K=%d N=%d)\n", kernel, shape.name, k, n);
+    return false;
+  }
+  const int repeats = timing_repeats();
   const size_t block_count = static_cast<size_t>(n) * blocks;
   std::vector<uint8_t> w(block_count * 18);
   std::vector<uint16_t> scales(block_count);
@@ -565,9 +635,11 @@ bool run_one(const char* kernel, const Shape& shape) {
 
   // Quants use the full 0..15 range (signed weights -8..7), so the zero point and
   // both nibbles are exercised.  Signed sums can cancel, so the error is
-  // normalized by sum|d*(q-8)*x| per row instead of |y|.  Fixed seed per run.
+  // normalized by sum|d*(q-8)*x| per row instead of |y|.  x is signed (-1..1)
+  // like real activations, so the acc - 8*sum(x) fold is tested with
+  // cancellation.  Fixed seed per run.
   FixedRng rng;
-  for (float& value : x) value = 0.25f + 0.75f * rng.unit16();
+  for (float& value : x) value = rng.signed16();
   // Generate and reference each row together: one xorshift draw gives four
   // random quant bytes (8 nibbles), keeping the LM-head setup inside the
   // runner's hard timeout on the Jaguar CPU.
@@ -601,61 +673,84 @@ bool run_one(const char* kernel, const Shape& shape) {
     magnitude[row] = mag;
   }
 
-  uint8_t* dw = nullptr;
-  uint16_t* ds = nullptr;
-  uint4* dq = nullptr;
+  Weights<uint8_t> wbuf;
+  Weights<uint16_t> sbuf;
+  Weights<uint4> qbuf;
   float *dx = nullptr, *dy = nullptr;
   const bool repacked = std::strcmp(kernel, "k0") && std::strcmp(kernel, "k1");
   if (repacked) {
-    ds = alloc_weights<uint16_t>(scales.size() * sizeof(uint16_t));
-    dq = alloc_weights<uint4>(quants.size() * sizeof(uint4));
-    HIP_CHECK(hipMemcpy(ds, scales.data(), scales.size() * sizeof(uint16_t), hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(dq, quants.data(), quants.size() * sizeof(uint4), hipMemcpyHostToDevice));
+    sbuf = alloc_weights<uint16_t>(scales.size() * sizeof(uint16_t));
+    qbuf = alloc_weights<uint4>(quants.size() * sizeof(uint4));
+    HIP_CHECK(hipMemcpy(sbuf.dev, scales.data(), scales.size() * sizeof(uint16_t), hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(qbuf.dev, quants.data(), quants.size() * sizeof(uint4), hipMemcpyHostToDevice));
   } else {
     // k1 reads the aligned dword after each quant dword, up to 4 bytes past the
     // last block; pad the allocation so that read stays inside it.
-    dw = alloc_weights<uint8_t>(w.size() + 16);
-    HIP_CHECK(hipMemcpy(dw, w.data(), w.size(), hipMemcpyHostToDevice));
+    wbuf = alloc_weights<uint8_t>(w.size() + 16);
+    HIP_CHECK(hipMemcpy(wbuf.dev, w.data(), w.size(), hipMemcpyHostToDevice));
   }
+  uint8_t* const dw = wbuf.dev;
+  uint16_t* const ds = sbuf.dev;
+  uint4* const dq = qbuf.dev;
   HIP_CHECK(hipMalloc(&dx, x.size() * sizeof(float)));
   HIP_CHECK(hipMalloc(&dy, got.size() * sizeof(float)));
   HIP_CHECK(hipMemcpy(dx, x.data(), x.size() * sizeof(float), hipMemcpyHostToDevice));
 
+  const char* alloc = std::getenv("Q40_ALLOC") ? std::getenv("Q40_ALLOC") : "dev";
+  const std::vector<float> poison(got.size(), std::numeric_limits<float>::quiet_NaN());
+  const auto poison_y = [&] {
+    HIP_CHECK(hipMemcpy(dy, poison.data(), poison.size() * sizeof(float), hipMemcpyHostToDevice));
+  };
+  const auto fail = [&](const char* stage, double error, int row) {
+    std::printf("alloc=%s kernel=%s shape=%s K=%d N=%d stage=%s max_rel_err=%.9g bad_row=%d "
+                "got=%.9g want=%.9g status=FAIL\n",
+                alloc, kernel, shape.name, k, n, stage, error, row,
+                row >= 0 ? static_cast<double>(got[row]) : 0.0, row >= 0 ? reference[row] : 0.0);
+    return false;
+  };
+
+  // Correctness launch on NaN-poisoned y: a row the kernel does not write
+  // stays NaN and fails, whatever the allocation held before.
+  int bad_row = -1;
+  poison_y();
   launch(kernel, dw, ds, dq, dx, dy, n, k);
   HIP_CHECK(hipDeviceSynchronize());
   HIP_CHECK(hipGetLastError());
-  HIP_CHECK(hipMemcpy(got.data(), dy, got.size() * sizeof(float), hipMemcpyDeviceToHost));
-  double max_relative = 0.0;
-  for (int row = 0; row < n; ++row) {
-    const double relative = std::abs(static_cast<double>(got[row]) - reference[row]) /
-                            magnitude[row];
-    max_relative = std::max(max_relative, relative);
-  }
-  if (!(max_relative <= 1.0e-4)) {
-    std::printf("kernel=%s shape=%s K=%d N=%d max_rel_err=%.9g status=FAIL\n",
-                kernel, shape.name, k, n, max_relative);
-    return false;
-  }
+  const double max_relative = check_result(dy, got, reference, magnitude, &bad_row);
+  if (!(max_relative <= kMaxRelErr)) return fail("first", max_relative, bad_row);
 
+  // Poison again so the post-timing check proves the timed launches wrote y.
+  poison_y();
   for (int i = 0; i < kWarmups; ++i) launch(kernel, dw, ds, dq, dx, dy, n, k);
   HIP_CHECK(hipDeviceSynchronize());
   HIP_CHECK(hipGetLastError());
-  const auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < kRepeats; ++i) launch(kernel, dw, ds, dq, dx, dy, n, k);
-  HIP_CHECK(hipDeviceSynchronize());
-  const auto stop = std::chrono::steady_clock::now();
-  HIP_CHECK(hipGetLastError());
-  const double us = std::chrono::duration<double, std::micro>(stop - start).count() / kRepeats;
+  double batch_us[kBatches];
+  for (int batch = 0; batch < kBatches; ++batch) {
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < repeats; ++i) launch(kernel, dw, ds, dq, dx, dy, n, k);
+    HIP_CHECK(hipDeviceSynchronize());
+    const auto stop = std::chrono::steady_clock::now();
+    HIP_CHECK(hipGetLastError());
+    batch_us[batch] = std::chrono::duration<double, std::micro>(stop - start).count() / repeats;
+  }
+  const double after_relative = check_result(dy, got, reference, magnitude, &bad_row);
+  if (!(after_relative <= kMaxRelErr)) return fail("after_timing", after_relative, bad_row);
+
+  std::sort(batch_us, batch_us + kBatches);
+  const double us_min = batch_us[0], us_median = batch_us[kBatches / 2];
   const double bytes = static_cast<double>(block_count * 18 +
                                            static_cast<size_t>(k + n) * sizeof(float));
-  const double gb_s = bytes / (us * 1000.0);
-  std::printf("alloc=%s kernel=%s shape=%s K=%d N=%d max_rel_err=%.9g status=PASS us_per_call=%.3f gb_s=%.3f\n",
-              std::getenv("Q40_ALLOC") ? std::getenv("Q40_ALLOC") : "dev",
-              kernel, shape.name, k, n, max_relative, us, gb_s);
+  // us_per_call stays in the line for older parsers; it is the median batch.
+  std::printf("alloc=%s kernel=%s shape=%s K=%d N=%d max_rel_err=%.9g max_rel_err_after=%.9g "
+              "status=PASS repeats=%d batches=%d us_min=%.3f us_median=%.3f us_per_call=%.3f "
+              "gb_s=%.3f gb_s_best=%.3f\n",
+              alloc, kernel, shape.name, k, n, max_relative, after_relative, repeats, kBatches,
+              us_min, us_median, us_median, bytes / (us_median * 1000.0),
+              bytes / (us_min * 1000.0));
 
-  if (dw) free_weights(dw);
-  if (ds) free_weights(ds);
-  if (dq) free_weights(dq);
+  free_weights(wbuf);
+  free_weights(sbuf);
+  free_weights(qbuf);
   HIP_CHECK(hipFree(dx));
   HIP_CHECK(hipFree(dy));
   return true;
@@ -678,7 +773,8 @@ int main(int argc, char** argv) {
   if (argc != 3 || !valid_kernel(argv[1]) || !valid_shape(argv[2])) {
     std::fprintf(stderr,
                  "usage: q40mv k0|k1|k2|k3|k4|k5|k6|k7|k8|k9|k10|k11|all "
-                 "k2560_n2560|k2560_n9728|k9728_n2560|k2560_n151936|k14336_n4096|all\n");
+                 "k2560_n2560|k2560_n9728|k9728_n2560|k2560_n151936|k14336_n4096|"
+                 "k2592_n4097|k2560_n1027|all\n");
     return 2;
   }
   bool ok = true;

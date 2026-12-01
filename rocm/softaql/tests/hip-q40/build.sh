@@ -72,6 +72,13 @@ device_flags=(
   "${local_flags[@]}"
   "${include_flags[@]}"
 )
+# Optional: Q40_SCHED_STRATEGY=max-ilp|max-memory-clause selects another AMDGPU
+# machine scheduler.  k10's "all loads before the math" is a scheduling
+# decision, not a source property (see audit_load_order).  Unset = compiler
+# default, which is what the recorded PS4 timings used.
+if [[ -n "${Q40_SCHED_STRATEGY:-}" ]]; then
+  device_flags+=(-mllvm "-amdgpu-sched-strategy=$Q40_SCHED_STRATEGY")
+fi
 
 extract_gfx701() {
   local bundle=$1 output=$2 target
@@ -81,14 +88,32 @@ extract_gfx701() {
   "$BUNDLER" --unbundle --type=o --targets="$target" --input="$bundle" --output="$output"
 }
 
+# Clang only warns ("... is not a recognized feature for this target (ignoring
+# feature)") and exits 0 when a -target-feature name is misspelled or renamed.
+# For -unaligned-access-mode that means silently wrong data on the console, so
+# an ignored feature is a build failure.
+audit_compile_log() {
+  local log=$1
+  if grep -nE 'not a recognized feature' "$log" >&2; then
+    printf '%s\n' 'q40/build.sh: FAIL: clang ignored a -target-feature (see lines above); the device code is not what was asked for' >&2
+    return 1
+  fi
+  printf '%s\n' 'q40mv audit: clang accepted every -target-feature (no "not a recognized feature")'
+}
+
 audit_assembly() {
   local asm=$1
-  local flat_count private_bad scratch_count
+  local flat_count private_bad scratch_count dynamic_count kernel_count private_zero
   flat_count=$(grep -cE '(^|[[:space:]])flat_[[:alnum:]_]+' "$asm" || true)
   private_bad=$(grep -Ec '\.private_segment_fixed_size:?[[:space:]]+[1-9][0-9]*|\.amdhsa_private_segment_fixed_size:?[[:space:]]+[1-9][0-9]*' "$asm" || true)
   scratch_count=$(grep -cE '(^|[[:space:]])scratch_(load|store)|SCRATCH_RSRC|private_segment_wavefront_offset[[:space:]]+1' "$asm" || true)
-  printf 'q40mv audit: FLAT instructions=%s nonzero-private-segments=%s scratch-markers=%s\n' \
-    "$flat_count" "$private_bad" "$scratch_count"
+  # A dynamic stack is scratch whose size the fixed-size field does not show.
+  dynamic_count=$(grep -cE '\.amdhsa_uses_dynamic_stack[[:space:]]+[1-9]|\.uses_dynamic_stack:[[:space:]]+true' "$asm" || true)
+  # Positive proof: every kernel descriptor must state a zero private segment.
+  kernel_count=$(grep -cE '^[[:space:]]*\.amdhsa_kernel[[:space:]]' "$asm" || true)
+  private_zero=$(grep -cE '\.amdhsa_private_segment_fixed_size[[:space:]]+0[[:space:]]*$' "$asm" || true)
+  printf 'q40mv audit: FLAT instructions=%s nonzero-private-segments=%s scratch-markers=%s dynamic-stack=%s kernels=%s zero-private-kernels=%s\n' \
+    "$flat_count" "$private_bad" "$scratch_count" "$dynamic_count" "$kernel_count" "$private_zero"
   if [[ "$flat_count" != 0 ]]; then
     grep -nE '(^|[[:space:]])flat_[[:alnum:]_]+' "$asm" >&2 || true
     return 1
@@ -97,9 +122,55 @@ audit_assembly() {
     grep -nE '\.private_segment_fixed_size|\.amdhsa_private_segment_fixed_size|scratch_(load|store)|SCRATCH_RSRC|private_segment_wavefront_offset' "$asm" >&2 || true
     return 1
   fi
+  if [[ "$dynamic_count" != 0 ]]; then
+    grep -nE '\.amdhsa_uses_dynamic_stack|\.uses_dynamic_stack' "$asm" >&2 || true
+    printf '%s\n' 'q40/build.sh: FAIL: a kernel uses a dynamic stack (scratch)' >&2
+    return 1
+  fi
+  if [[ "$kernel_count" == 0 || "$kernel_count" != "$private_zero" ]]; then
+    printf 'q40/build.sh: FAIL: %s kernels but %s zero private-segment declarations\n' \
+      "$kernel_count" "$private_zero" >&2
+    return 1
+  fi
   # An offen buffer store is not itself scratch: global MUBUF stores use it too.
   # A zero private segment and no scratch resource/offset prove those stores global.
   printf 'q40mv audit: private segment is zero; any MUBUF offen stores are global\n'
+}
+
+# k10/k11 are fast because every quant/scale/x load of a task is issued before
+# the float math waits on any of them.  That order is chosen by the compiler's
+# scheduler and differs between clang versions, so report it for each build.
+# Informational unless Q40_REQUIRE_LOADS_FIRST=1.
+audit_load_order() {
+  local asm=$1 rows report bad=0
+  for rows in 4 2; do
+    report=$(awk -v f="$rows" '
+      $0 ~ "^_ZN.*q40_k10ILi" f "E.*:" { p = 1 }
+      p && /\.Lfunc_end/ { p = 0 }
+      p && !seen && /^\.LBB[0-9]+_[0-9]+:.*/ { label = $1 }
+      p && /Inner Loop Header/ && !seen { inloop = 1; seen = 1; next }
+      p && inloop && /s_cbranch/ { inloop = 0; done = 1 }
+      p && inloop && /buffer_load/ { total++; if (!math) before++ }
+      p && inloop && /s_waitcnt vmcnt/ { waits++ }
+      p && inloop && /v_(mul|mac|mad|add|sub)_f32/ { math = 1 }
+      END { if (done) printf "%d %d %d", before, total, waits; else printf "none" }' "$asm")
+    if [[ "$report" == none ]]; then
+      printf 'q40mv audit: k10<%s> loop not found in assembly\n' "$rows"
+      bad=1
+      continue
+    fi
+    read -r before total waits <<<"$report"
+    printf 'q40mv audit: k10<%s> loop: %s of %s loads issued before the first float op, %s vmcnt waits\n' \
+      "$rows" "$before" "$total" "$waits"
+    [[ "$before" == "$total" ]] || bad=1
+  done
+  if [[ $bad -ne 0 ]]; then
+    printf '%s\n' 'q40mv audit: NOTE: k10/k11 do not issue all loads first with this compiler/scheduler (try Q40_SCHED_STRATEGY=max-ilp and re-time)'
+    if [[ "${Q40_REQUIRE_LOADS_FIRST:-0}" == 1 ]]; then
+      printf '%s\n' 'q40/build.sh: FAIL: Q40_REQUIRE_LOADS_FIRST=1 and loads are not all first' >&2
+      return 1
+    fi
+  fi
 }
 
 rm -rf temps-q40mv
@@ -109,13 +180,19 @@ mkdir -p temps-q40mv
 mkdir -p temps-q40mv/tools
 ln -s "$OBJCOPY" temps-q40mv/tools/llvm-objcopy
 export PATH="$PWD/temps-q40mv/tools:$PATH"
-"$CLANG" "${device_flags[@]}" -save-temps=obj q40mv.hip -o temps-q40mv/q40mv.hipfb
+compile_log=temps-q40mv/device-compile.log
+compile_rc=0
+"$CLANG" "${device_flags[@]}" -save-temps=obj q40mv.hip -o temps-q40mv/q40mv.hipfb 2>"$compile_log" || compile_rc=$?
+cat "$compile_log" >&2
+[[ $compile_rc -eq 0 ]] || { printf 'q40/build.sh: device compile failed (rc=%s)\n' "$compile_rc" >&2; exit 1; }
+audit_compile_log "$compile_log"
 mv temps-q40mv/q40mv.hipfb q40mv.hipfb
 extract_gfx701 q40mv.hipfb q40mv.device.co
 asm=$(find temps-q40mv -maxdepth 1 -name '*gfx701*.s' -print -quit)
 [[ -n "$asm" && -s "$asm" ]] || { printf 'q40/build.sh: no gfx701 assembly\n' >&2; exit 1; }
 cp "$asm" q40mv.s
 audit_assembly q40mv.s
+audit_load_order q40mv.s
 
 if [[ -e "$HIP_PREFIX/lib/libamdhip64.so" ]]; then
   "$CLANG" -x hip -std=c++17 -O2 --offload-arch=gfx701 --cuda-host-only \

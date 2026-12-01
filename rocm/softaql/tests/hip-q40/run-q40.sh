@@ -29,6 +29,16 @@ tests=(
   k0:k9728_n2560 k1:k9728_n2560 k2:k9728_n2560 k3:k9728_n2560 k4:k9728_n2560 k5:k9728_n2560 k6:k9728_n2560
   k0:k2560_n151936 k1:k2560_n151936 k2:k2560_n151936 k3:k2560_n151936 k4:k2560_n151936 k5:k2560_n151936 k6:k2560_n151936
 )
+# Ragged shapes first for the rows-per-wave kernels (N % 4 != 0, K/8 % 64 != 0),
+# with k0/k2/k5 as references on the same data, then k10/k11 on every shape.
+tests=(
+  k0:k2560_n1027 k2:k2560_n1027 k5:k2560_n1027 k10:k2560_n1027 k11:k2560_n1027
+  k0:k2592_n4097 k2:k2592_n4097 k5:k2592_n4097 k10:k2592_n4097 k11:k2592_n4097
+  "${tests[@]}"
+  k10:k2560_n2560 k11:k2560_n2560 k10:k2560_n9728 k11:k2560_n9728
+  k10:k9728_n2560 k11:k9728_n2560 k10:k14336_n4096 k11:k14336_n4096
+  k10:k2560_n151936 k11:k2560_n151936
+)
 [[ $# -eq 0 ]] || tests=("$@")
 
 for test_name in "${tests[@]}"; do
@@ -36,7 +46,7 @@ for test_name in "${tests[@]}"; do
   shape=${test_name#*:}
   case "$kernel" in k0|k1|k2|k3|k4|k5|k6|k7|k8|k9|k10|k11) ;; *) printf 'bad kernel in %s\n' "$test_name" >&2; exit 2;; esac
   case "$shape" in
-    k2560_n2560|k2560_n9728|k9728_n2560|k2560_n151936|k14336_n4096) ;;
+    k2560_n2560|k2560_n9728|k9728_n2560|k2560_n151936|k14336_n4096|k2592_n4097|k2560_n1027|k2560_n4096|k2560_n1024|k4096_n2560) ;;
     *) printf 'bad shape in %s\n' "$test_name" >&2; exit 2;;
   esac
   log="$LOG_DIR/${kernel}-${shape}.log"

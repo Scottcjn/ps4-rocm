@@ -1,0 +1,1504 @@
+start trouble=2 05:22:46
+== hsafill
+hsa_init ok (0.021 s)
+HSA 1.1, timestamp freq 1000000000
+  agent: node=0 type=CPU name='AMD GL-B2' vendor='CPU' isa=''
+    pool: segment=0 global_flags=0x2 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+    pool: segment=0 global_flags=0x8 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+    pool: segment=0 global_flags=0x3 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+    pool: segment=0 global_flags=0x4 size=7786 MiB alloc_allowed=1 accessible_by_all=1
+  agent: node=1 type=GPU name='gfx701' vendor='AMD' isa='amdgcn-amd-amdhsa--gfx701'
+    product='AMD GL-B2' compute_units=36 queues_max=128 queue_max_size=131072
+    pool: segment=0 global_flags=0x4 size=5632 MiB alloc_allowed=1 accessible_by_all=0
+    pool: segment=0 global_flags=0x8 size=5632 MiB alloc_allowed=1 accessible_by_all=0
+    pool: segment=3 global_flags=0x0 size=0 MiB alloc_allowed=0 accessible_by_all=0
+out buffer: CPU agent pool + allow_access
+kernarg: CPU kernarg pool
+out=0x218000 karg=0x201000
+code object loaded (0.000 s)
+softaql: active (PM4 translation, timeout 5000 ms)
+executable frozen (0.029 s)
+kernel_object=0x400181580 private=0 group=0 kernarg=16
+queue created (0.002 s) size=4096
+dispatch 1: value=0x11110000 grid=4096 wg=64 ...
+dispatch 1: CORRECT in 0.000025 s (0/4096 wrong)
+dispatch 2: value=0xabcd0000 grid=4096 wg=64 ...
+dispatch 2: CORRECT in 0.000015 s (0/4096 wrong)
+dispatch 3: value=0x5a5a0000 grid=4096 wg=64 ...
+dispatch 3: CORRECT in 0.000013 s (0/4096 wrong)
+RESULT OK
+-- hsafill rc=0 trouble=2
+== align_probe
+softaql: active (PM4 translation, timeout 5000 ms)
+uswc=unset src=0x500600000 dst=0x500601000 grid=256 wg=64
+load:  unaligned-model 0 dword-model 192 neither 0 of 192, control mismatches 0 -> DWORD
+store: -> DWORD
+ALIGN_MODE=DWORD
+-- align_probe rc=0 trouble=2
+== uswc_cached
+softaql: active (PM4 translation, timeout 5000 ms)
+mode=unset src=0x500600000 bytes=268435456 grid=65536
+rep 1: 14.823 ms 18.11 GB/s
+rep 2: 14.815 ms 18.12 GB/s
+rep 3: 14.797 ms 18.14 GB/s
+rep 4: 14.833 ms 18.10 GB/s
+rep 5: 14.708 ms 18.25 GB/s
+SUMMARY mean 18.14 GB/s best 18.25 GB/s mismatches 0 RESULT OK
+-- uswc_cached rc=0 trouble=2
+== uswc_wc
+softaql: active (PM4 translation, timeout 5000 ms)
+mode=1 src=0x500600000 bytes=268435456 grid=65536
+rep 1: 1.791 ms 149.86 GB/s
+rep 2: 1.708 ms 157.12 GB/s
+rep 3: 1.786 ms 150.26 GB/s
+rep 4: 1.767 ms 151.95 GB/s
+rep 5: 1.771 ms 151.55 GB/s
+SUMMARY mean 152.10 GB/s best 157.12 GB/s mismatches 0 RESULT OK
+-- uswc_wc rc=0 trouble=2
+== uswc_wc_x5
+softaql: active (PM4 translation, timeout 5000 ms)
+SUMMARY mean 151.31 GB/s best 152.41 GB/s mismatches 0 RESULT OK
+softaql: active (PM4 translation, timeout 5000 ms)
+SUMMARY mean 153.67 GB/s best 162.75 GB/s mismatches 0 RESULT OK
+softaql: active (PM4 translation, timeout 5000 ms)
+SUMMARY mean 157.25 GB/s best 162.85 GB/s mismatches 0 RESULT OK
+softaql: active (PM4 translation, timeout 5000 ms)
+SUMMARY mean 159.38 GB/s best 164.76 GB/s mismatches 0 RESULT OK
+softaql: active (PM4 translation, timeout 5000 ms)
+SUMMARY mean 152.83 GB/s best 157.60 GB/s mismatches 0 RESULT OK
+-- uswc_wc_x5 rc=0 trouble=2
+== hipclr
+== hello rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/hello.log
+softaql: active (PM4 translation, timeout 5000 ms)
+devices=1 name=AMD GL-B2 gcn=gfx701 CUs=36 warp=64 global=5905580032
+hello: PASS
+-- new kernel lines:
+== vadd rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/vadd.log
+softaql: active (PM4 translation, timeout 5000 ms)
+vadd: PASS: 1048576 floats bit-exact
+-- new kernel lines:
+== memset:d8 rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-d8.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d8: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+== memset:d32 rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-d32.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d32: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+== memset:async rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-async.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset async: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+== memset:d2d rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-d2d.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d2d: PASS: 4194304 bytes bit-exact
+-- new kernel lines:
+== memset:odd rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-odd.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset odd: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+hip-test/run.sh: PASS
+-- hipclr rc=0 trouble=2
+== hipclr_wc
+== hello rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/hello.log
+softaql: active (PM4 translation, timeout 5000 ms)
+devices=1 name=AMD GL-B2 gcn=gfx701 CUs=36 warp=64 global=5905580032
+hello: PASS
+-- new kernel lines:
+== vadd rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/vadd.log
+softaql: active (PM4 translation, timeout 5000 ms)
+vadd: PASS: 1048576 floats bit-exact
+-- new kernel lines:
+== memset:d8 rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-d8.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d8: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+== memset:d32 rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-d32.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d32: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+== memset:async rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-async.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset async: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+== memset:d2d rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-d2d.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset d2d: PASS: 4194304 bytes bit-exact
+-- new kernel lines:
+== memset:odd rc=0 gpu-trouble before=0 after=0 log=~/rocm-src/hip-stage3/hip-test/logs/memset-odd.log
+softaql: active (PM4 translation, timeout 5000 ms)
+memset odd: PASS: 4194304 bytes bit-exact (guard bytes intact)
+-- new kernel lines:
+hip-test/run.sh: PASS
+-- hipclr_wc rc=0 trouble=2
+ALL PASS 05:23:10
+DONE
+##### stage2
+run.sh: HSA_PREFIX=~/rocm-softaql-integ EVICT=0 WATCHDOG_MS=unset gpu-trouble lines at start=2 gtt_used=8 MiB
+== ringfull-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+ringfull: dispatches=2000 rounds=3 queue=4096 kernel=st_fill spin_iters=0 signals=each
+round 0: submit 17.7 ms, total 19.4 ms (9.7 us/dispatch), longest submit 0.075 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 1: submit 17.8 ms, total 19.6 ms (9.8 us/dispatch), longest submit 0.040 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 2: submit 18.0 ms, total 19.7 ms (9.8 us/dispatch), longest submit 0.037 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=3 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== ringfull-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+ringfull: dispatches=2000 rounds=3 queue=4096 kernel=st_fill spin_iters=0 signals=each
+round 0: submit 18.3 ms, total 20.1 ms (10.0 us/dispatch), longest submit 0.038 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 1: submit 18.0 ms, total 19.8 ms (9.9 us/dispatch), longest submit 0.032 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 2: submit 17.9 ms, total 19.6 ms (9.8 us/dispatch), longest submit 0.033 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=3 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== ringfull-slow-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-slow-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+ringfull: dispatches=2000 rounds=1 queue=4096 kernel=st_spin spin_iters=20000 signals=each
+round 0: submit 1166.1 ms, total 1250.3 ms (625.1 us/dispatch), longest submit 1.878 ms, submits>1ms 865, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=1 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== ringfull-slow-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-slow-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+ringfull: dispatches=2000 rounds=1 queue=4096 kernel=st_spin spin_iters=20000 signals=each
+round 0: submit 1166.3 ms, total 1250.5 ms (625.3 us/dispatch), longest submit 1.895 ms, submits>1ms 865, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=1 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== chain-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+chain: pairs=1000 batch=1 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 40.8 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== chain-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+chain: pairs=1000 batch=1 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 620.3 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== chain-batch-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-batch-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+chain: pairs=1000 batch=50 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 36.3 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== chain-batch-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-batch-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+chain: pairs=1000 batch=50 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 616.0 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== sigchurn-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+sigchurn: dispatches=100000 pool=4 burst_max=1 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.117 ms 13.7 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+== sigchurn-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+sigchurn: dispatches=100000 pool=4 burst_max=1 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.026 ms 21.8 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+== sigchurn-burst-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-burst-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+sigchurn: dispatches=100000 pool=8 burst_max=7 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.060 ms 10.7 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+== sigchurn-burst-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-burst-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=unset device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+sigchurn: dispatches=100000 pool=8 burst_max=7 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.060 ms 19.8 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+run.sh: PASS (6 steps, each plain and USWC)
+RC=0
+DONE
+run.sh: HSA_PREFIX=~/rocm-softaql-integ EVICT=0 WATCHDOG_MS=2000 gpu-trouble lines at start=2 gtt_used=8 MiB
+== ringfull-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+ringfull: dispatches=2000 rounds=3 queue=4096 kernel=st_fill spin_iters=0 signals=each
+round 0: submit 18.1 ms, total 19.8 ms (9.9 us/dispatch), longest submit 0.040 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 1: submit 18.0 ms, total 19.7 ms (9.9 us/dispatch), longest submit 0.028 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 2: submit 18.0 ms, total 19.7 ms (9.9 us/dispatch), longest submit 0.155 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=3 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== ringfull-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+ringfull: dispatches=2000 rounds=3 queue=4096 kernel=st_fill spin_iters=0 signals=each
+round 0: submit 17.9 ms, total 19.7 ms (9.8 us/dispatch), longest submit 0.053 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 1: submit 18.1 ms, total 19.8 ms (9.9 us/dispatch), longest submit 0.030 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+round 2: submit 18.0 ms, total 19.7 ms (9.8 us/dispatch), longest submit 0.038 ms, submits>1ms 0, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=3 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== ringfull-slow-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-slow-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+ringfull: dispatches=2000 rounds=1 queue=4096 kernel=st_spin spin_iters=20000 signals=each
+round 0: submit 1166.4 ms, total 1250.7 ms (625.3 us/dispatch), longest submit 1.879 ms, submits>1ms 865, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=1 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== ringfull-slow-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/ringfull-slow-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+ringfull: dispatches=2000 rounds=1 queue=4096 kernel=st_spin spin_iters=20000 signals=each
+round 0: submit 1166.4 ms, total 1250.6 ms (625.3 us/dispatch), longest submit 1.876 ms, submits>1ms 865, max outstanding 136, submit_failures=0 timeouts=0 negatives=0 lost_dispatches=0 wrong_elements=0 queue_error=0
+NOTE max outstanding 136 < 137: the PM4 ring probably never filled; use --spin-iters to slow the kernels
+SUMMARY ringfull dispatches=2000 rounds=1 max_outstanding=136 failures=0
+RESULT ringfull PASS
+-- new kernel lines:
+== chain-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+chain: pairs=1000 batch=1 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 40.6 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== chain-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+chain: pairs=1000 batch=1 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 620.2 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== chain-batch-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-batch-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+chain: pairs=1000 batch=50 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 36.1 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== chain-batch-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/chain-batch-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+chain: pairs=1000 batch=50 elems=4096 wg=256 offsets=1 b=0x500600000 c=0x500605000
+SUMMARY chain pairs_done=1000/1000 bad_pairs=0 wrong_elements=0 wait_failures=0 submit_failures=0 queue_error=0 615.5 us/pair
+RESULT chain PASS
+-- new kernel lines:
+== sigchurn-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+sigchurn: dispatches=100000 pool=4 burst_max=1 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.033 ms 13.4 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+== sigchurn-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+sigchurn: dispatches=100000 pool=4 burst_max=1 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.039 ms 21.8 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+== sigchurn-burst-plain rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-burst-plain.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=unset HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+sigchurn: dispatches=100000 pool=8 burst_max=7 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.071 ms 11.3 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+== sigchurn-burst-uswc rc=0 gpu-trouble before=2 after=2 gtt_used 8 -> 8 MiB log=~/rocm-src/stage/safety-tests/logs/sigchurn-burst-uswc.log
+env: HSA_SOFTAQL=1 HSAKMT_PS4_USWC=1 HSA_SOFTAQL_WATCHDOG=2000 device_pool=gpu-coarse
+softaql: active (PM4 translation, timeout 5000 ms)
+softaql: watchdog enabled (2000 ms, log + one doorbell re-store per stall)
+sigchurn: dispatches=100000 pool=8 burst_max=7 wait=spin timeout=5 s
+SUMMARY sigchurn dispatches_done=100000/100000 negatives=0 timeouts=0 wrong_elements=0 submit_failures=0 queue_error=0 longest_wait=0.060 ms 19.7 us/dispatch
+RESULT sigchurn PASS
+-- new kernel lines:
+run.sh: PASS (6 steps, each plain and USWC)
+RC=0
+##### stage3
+q40mv audit: k10<4> loop: 10 of 10 loads issued before the first float op, 4 vmcnt waits
+q40mv audit: k10<2> loop: 3 of 6 loads issued before the first float op, 5 vmcnt waits
+q40/build.sh: PASS (q40mv executable built)
+== k0:k2560_n1027 gpu-trouble before=0
+== k0:k2560_n1027 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k0-k2560_n1027.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k0 shape=k2560_n1027 K=2560 N=1027 max_rel_err=2.03815086e-08 max_rel_err_after=2.03815086e-08 status=PASS repeats=50 batches=5 us_min=129.230 us_median=129.267 us_per_call=129.267 gb_s=11.551 gb_s_best=11.555
+-- new kernel lines:
+== k2:k2560_n1027 gpu-trouble before=0
+== k2:k2560_n1027 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k2-k2560_n1027.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k2 shape=k2560_n1027 K=2560 N=1027 max_rel_err=2.5200235e-08 max_rel_err_after=2.5200235e-08 status=PASS repeats=50 batches=5 us_min=67.507 us_median=67.766 us_per_call=67.766 gb_s=22.035 gb_s_best=22.120
+-- new kernel lines:
+== k5:k2560_n1027 gpu-trouble before=0
+== k5:k2560_n1027 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k5-k2560_n1027.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k5 shape=k2560_n1027 K=2560 N=1027 max_rel_err=1.86800286e-08 max_rel_err_after=1.86800286e-08 status=PASS repeats=50 batches=5 us_min=34.132 us_median=34.269 us_per_call=34.269 gb_s=43.574 gb_s_best=43.749
+-- new kernel lines:
+== k10:k2560_n1027 gpu-trouble before=0
+== k10:k2560_n1027 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n1027.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n1027 K=2560 N=1027 max_rel_err=1.86800286e-08 max_rel_err_after=1.86800286e-08 status=PASS repeats=50 batches=5 us_min=30.004 us_median=30.070 us_per_call=30.070 gb_s=49.659 gb_s_best=49.768
+-- new kernel lines:
+== k11:k2560_n1027 gpu-trouble before=0
+== k11:k2560_n1027 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k2560_n1027.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k2560_n1027 K=2560 N=1027 max_rel_err=1.86800286e-08 max_rel_err_after=1.86800286e-08 status=PASS repeats=50 batches=5 us_min=30.513 us_median=30.572 us_per_call=30.572 gb_s=48.843 gb_s_best=48.938
+-- new kernel lines:
+== k0:k2592_n4097 gpu-trouble before=0
+== k0:k2592_n4097 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k0-k2592_n4097.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k0 shape=k2592_n4097 K=2592 N=4097 max_rel_err=1.81976764e-08 max_rel_err_after=1.81976764e-08 status=PASS repeats=50 batches=5 us_min=477.168 us_median=477.385 us_per_call=477.385 gb_s=12.569 gb_s_best=12.575
+-- new kernel lines:
+== k2:k2592_n4097 gpu-trouble before=0
+== k2:k2592_n4097 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k2-k2592_n4097.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k2 shape=k2592_n4097 K=2592 N=4097 max_rel_err=2.67223746e-08 max_rel_err_after=2.67223746e-08 status=PASS repeats=50 batches=5 us_min=236.212 us_median=236.313 us_per_call=236.313 gb_s=25.391 gb_s_best=25.402
+-- new kernel lines:
+== k5:k2592_n4097 gpu-trouble before=0
+== k5:k2592_n4097 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k5-k2592_n4097.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k5 shape=k2592_n4097 K=2592 N=4097 max_rel_err=1.58454121e-08 max_rel_err_after=1.58454121e-08 status=PASS repeats=50 batches=5 us_min=94.308 us_median=94.662 us_per_call=94.662 gb_s=63.385 gb_s_best=63.623
+-- new kernel lines:
+== k10:k2592_n4097 gpu-trouble before=0
+== k10:k2592_n4097 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2592_n4097.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2592_n4097 K=2592 N=4097 max_rel_err=1.58454121e-08 max_rel_err_after=1.58454121e-08 status=PASS repeats=50 batches=5 us_min=87.546 us_median=87.669 us_per_call=87.669 gb_s=68.441 gb_s_best=68.537
+-- new kernel lines:
+== k11:k2592_n4097 gpu-trouble before=0
+== k11:k2592_n4097 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k2592_n4097.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k2592_n4097 K=2592 N=4097 max_rel_err=1.58454121e-08 max_rel_err_after=1.58454121e-08 status=PASS repeats=50 batches=5 us_min=93.095 us_median=93.108 us_per_call=93.108 gb_s=64.443 gb_s_best=64.452
+-- new kernel lines:
+== k0:k2560_n2560 gpu-trouble before=0
+== k0:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k0-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k0 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.03815086e-08 max_rel_err_after=2.03815086e-08 status=PASS repeats=50 batches=5 us_min=302.156 us_median=302.374 us_per_call=302.374 gb_s=12.259 gb_s_best=12.268
+-- new kernel lines:
+== k1:k2560_n2560 gpu-trouble before=0
+== k1:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k1-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k1 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.5200235e-08 max_rel_err_after=2.5200235e-08 status=PASS repeats=50 batches=5 us_min=229.846 us_median=229.980 us_per_call=229.980 gb_s=16.118 gb_s_best=16.128
+-- new kernel lines:
+== k2:k2560_n2560 gpu-trouble before=0
+== k2:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k2-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k2 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.5200235e-08 max_rel_err_after=2.5200235e-08 status=PASS repeats=50 batches=5 us_min=151.727 us_median=151.792 us_per_call=151.792 gb_s=24.421 gb_s_best=24.431
+-- new kernel lines:
+== k3:k2560_n2560 gpu-trouble before=0
+== k3:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k3-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k3 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.5200235e-08 max_rel_err_after=2.5200235e-08 status=PASS repeats=50 batches=5 us_min=151.987 us_median=152.094 us_per_call=152.094 gb_s=24.372 gb_s_best=24.390
+-- new kernel lines:
+== k4:k2560_n2560 gpu-trouble before=0
+== k4:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k4-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k4 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=59.409 us_median=59.567 us_per_call=59.567 gb_s=62.230 gb_s_best=62.396
+-- new kernel lines:
+== k5:k2560_n2560 gpu-trouble before=0
+== k5:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k5-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k5 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=61.009 us_median=61.174 us_per_call=61.174 gb_s=60.596 gb_s_best=60.759
+-- new kernel lines:
+== k6:k2560_n2560 gpu-trouble before=0
+== k6:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k6-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k6 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=89.414 us_median=90.003 us_per_call=90.003 gb_s=41.186 gb_s_best=41.457
+-- new kernel lines:
+== k0:k2560_n9728 gpu-trouble before=0
+== k0:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k0-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k0 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.03815086e-08 max_rel_err_after=2.03815086e-08 status=PASS repeats=50 batches=5 us_min=1107.246 us_median=1107.360 us_per_call=1107.360 gb_s=12.695 gb_s_best=12.696
+-- new kernel lines:
+== k1:k2560_n9728 gpu-trouble before=0
+== k1:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k1-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k1 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.83754136e-08 max_rel_err_after=2.83754136e-08 status=PASS repeats=50 batches=5 us_min=840.108 us_median=840.193 us_per_call=840.193 gb_s=16.731 gb_s_best=16.733
+-- new kernel lines:
+== k2:k2560_n9728 gpu-trouble before=0
+== k2:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k2-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k2 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.83754136e-08 max_rel_err_after=2.83754136e-08 status=PASS repeats=50 batches=5 us_min=545.971 us_median=546.034 us_per_call=546.034 gb_s=25.745 gb_s_best=25.748
+-- new kernel lines:
+== k3:k2560_n9728 gpu-trouble before=0
+== k3:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k3-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k3 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.83754136e-08 max_rel_err_after=2.83754136e-08 status=PASS repeats=50 batches=5 us_min=547.251 us_median=547.542 us_per_call=547.542 gb_s=25.674 gb_s_best=25.687
+-- new kernel lines:
+== k4:k2560_n9728 gpu-trouble before=0
+== k4:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k4-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k4 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=181.368 us_median=181.604 us_per_call=181.604 gb_s=77.407 gb_s_best=77.508
+-- new kernel lines:
+== k5:k2560_n9728 gpu-trouble before=0
+== k5:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k5-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k5 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=170.594 us_median=170.725 us_per_call=170.725 gb_s=82.340 gb_s_best=82.403
+-- new kernel lines:
+== k6:k2560_n9728 gpu-trouble before=0
+== k6:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k6-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k6 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=212.207 us_median=212.359 us_per_call=212.359 gb_s=66.197 gb_s_best=66.244
+-- new kernel lines:
+== k0:k9728_n2560 gpu-trouble before=0
+== k0:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k0-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k0 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.22418651e-08 max_rel_err_after=1.22418651e-08 status=PASS repeats=50 batches=5 us_min=1287.933 us_median=1288.834 us_per_call=1288.834 gb_s=10.907 gb_s_best=10.915
+-- new kernel lines:
+== k1:k9728_n2560 gpu-trouble before=0
+== k1:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k1-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k1 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.22629691e-08 max_rel_err_after=1.22629691e-08 status=PASS repeats=50 batches=5 us_min=790.247 us_median=790.505 us_per_call=790.505 gb_s=17.783 gb_s_best=17.789
+-- new kernel lines:
+== k2:k9728_n2560 gpu-trouble before=0
+== k2:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k2-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k2 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.22629691e-08 max_rel_err_after=1.22629691e-08 status=PASS repeats=50 batches=5 us_min=553.641 us_median=553.754 us_per_call=553.754 gb_s=25.386 gb_s_best=25.391
+-- new kernel lines:
+== k3:k9728_n2560 gpu-trouble before=0
+== k3:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k3-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k3 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.22629691e-08 max_rel_err_after=1.22629691e-08 status=PASS repeats=50 batches=5 us_min=558.040 us_median=558.072 us_per_call=558.072 gb_s=25.189 gb_s_best=25.191
+-- new kernel lines:
+== k4:k9728_n2560 gpu-trouble before=0
+== k4:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k4-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k4 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.05478506e-08 max_rel_err_after=1.05478506e-08 status=PASS repeats=50 batches=5 us_min=183.945 us_median=184.737 us_per_call=184.737 gb_s=76.094 gb_s_best=76.422
+-- new kernel lines:
+== k5:k9728_n2560 gpu-trouble before=0
+== k5:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k5-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k5 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.05478506e-08 max_rel_err_after=1.05478506e-08 status=PASS repeats=50 batches=5 us_min=179.553 us_median=179.940 us_per_call=179.940 gb_s=78.123 gb_s_best=78.291
+-- new kernel lines:
+== k6:k9728_n2560 gpu-trouble before=0
+== k6:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k6-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k6 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.05478506e-08 max_rel_err_after=1.05478506e-08 status=PASS repeats=50 batches=5 us_min=262.936 us_median=263.069 us_per_call=263.069 gb_s=53.436 gb_s_best=53.463
+-- new kernel lines:
+== k0:k2560_n151936 gpu-trouble before=0
+== k0:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k0-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k0 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.30632952e-08 max_rel_err_after=2.30632952e-08 status=PASS repeats=50 batches=5 us_min=17055.618 us_median=17055.779 us_per_call=17055.779 gb_s=12.864 gb_s_best=12.864
+-- new kernel lines:
+== k1:k2560_n151936 gpu-trouble before=0
+== k1:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k1-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k1 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.01253247e-08 max_rel_err_after=3.01253247e-08 status=PASS repeats=50 batches=5 us_min=12938.777 us_median=12939.457 us_per_call=12939.457 gb_s=16.956 gb_s_best=16.957
+-- new kernel lines:
+== k2:k2560_n151936 gpu-trouble before=0
+== k2:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k2-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k2 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.01253247e-08 max_rel_err_after=3.01253247e-08 status=PASS repeats=50 batches=5 us_min=8366.642 us_median=8366.732 us_per_call=8366.732 gb_s=26.224 gb_s_best=26.224
+-- new kernel lines:
+== k3:k2560_n151936 gpu-trouble before=0
+== k3:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k3-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k3 shape=k2560_n151936 K=2560 N=151936 max_rel_err=3.01253247e-08 max_rel_err_after=3.01253247e-08 status=PASS repeats=50 batches=5 us_min=8387.599 us_median=8387.861 us_per_call=8387.861 gb_s=26.158 gb_s_best=26.158
+-- new kernel lines:
+== k4:k2560_n151936 gpu-trouble before=0
+== k4:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k4-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k4 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=2601.560 us_median=2601.704 us_per_call=2601.704 gb_s=84.332 gb_s_best=84.336
+-- new kernel lines:
+== k5:k2560_n151936 gpu-trouble before=0
+== k5:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k5-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k5 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=2358.237 us_median=2358.445 us_per_call=2358.445 gb_s=93.030 gb_s_best=93.038
+-- new kernel lines:
+== k6:k2560_n151936 gpu-trouble before=0
+== k6:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k6-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k6 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=2820.545 us_median=2820.748 us_per_call=2820.748 gb_s=77.783 gb_s_best=77.788
+-- new kernel lines:
+== k10:k2560_n2560 gpu-trouble before=0
+== k10:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=50.300 us_median=50.379 us_per_call=50.379 gb_s=73.579 gb_s_best=73.696
+-- new kernel lines:
+== k11:k2560_n2560 gpu-trouble before=0
+== k11:k2560_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k2560_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k2560_n2560 K=2560 N=2560 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=55.198 us_median=55.374 us_per_call=55.374 gb_s=66.943 gb_s_best=67.155
+-- new kernel lines:
+== k10:k2560_n9728 gpu-trouble before=0
+== k10:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=155.449 us_median=155.509 us_per_call=155.509 gb_s=90.397 gb_s_best=90.431
+-- new kernel lines:
+== k11:k2560_n9728 gpu-trouble before=0
+== k11:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=172.358 us_median=172.452 us_per_call=172.452 gb_s=81.515 gb_s_best=81.560
+-- new kernel lines:
+== k10:k9728_n2560 gpu-trouble before=0
+== k10:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.05478506e-08 max_rel_err_after=1.05478506e-08 status=PASS repeats=50 batches=5 us_min=145.533 us_median=145.586 us_per_call=145.586 gb_s=96.558 gb_s_best=96.593
+-- new kernel lines:
+== k11:k9728_n2560 gpu-trouble before=0
+== k11:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.05478506e-08 max_rel_err_after=1.05478506e-08 status=PASS repeats=50 batches=5 us_min=165.654 us_median=165.717 us_per_call=165.717 gb_s=84.828 gb_s_best=84.860
+-- new kernel lines:
+== k10:k14336_n4096 gpu-trouble before=0
+== k10:k14336_n4096 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k14336_n4096.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k14336_n4096 K=14336 N=4096 max_rel_err=8.7277737e-09 max_rel_err_after=8.7277737e-09 status=PASS repeats=50 batches=5 us_min=326.908 us_median=326.933 us_per_call=326.933 gb_s=101.256 gb_s_best=101.264
+-- new kernel lines:
+== k11:k14336_n4096 gpu-trouble before=0
+== k11:k14336_n4096 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k14336_n4096.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k14336_n4096 K=14336 N=4096 max_rel_err=8.7277737e-09 max_rel_err_after=8.7277737e-09 status=PASS repeats=50 batches=5 us_min=377.044 us_median=377.491 us_per_call=377.491 gb_s=87.694 gb_s_best=87.798
+-- new kernel lines:
+== k10:k2560_n151936 gpu-trouble before=0
+== k10:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=2230.596 us_median=2230.684 us_per_call=2230.684 gb_s=98.358 gb_s_best=98.362
+-- new kernel lines:
+== k11:k2560_n151936 gpu-trouble before=0
+== k11:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k11-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k11 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=2500.122 us_median=2500.135 us_per_call=2500.135 gb_s=87.758 gb_s_best=87.758
+-- new kernel lines:
+run-q40.sh: PASS
+SUITE_RC=0
+== k10:k2560_n4096 gpu-trouble before=0
+== k10:k2560_n4096 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n4096.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n4096 K=2560 N=4096 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=73.011 us_median=73.089 us_per_call=73.089 gb_s=81.064 gb_s_best=81.151
+-- new kernel lines:
+== k10:k2560_n1024 gpu-trouble before=0
+== k10:k2560_n1024 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n1024.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n1024 K=2560 N=1024 max_rel_err=1.86800286e-08 max_rel_err_after=1.86800286e-08 status=PASS repeats=50 batches=5 us_min=27.216 us_median=27.626 us_per_call=27.626 gb_s=53.895 gb_s_best=54.706
+-- new kernel lines:
+== k10:k4096_n2560 gpu-trouble before=0
+== k10:k4096_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k4096_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k4096_n2560 K=4096 N=2560 max_rel_err=1.39403541e-08 max_rel_err_after=1.39403541e-08 status=PASS repeats=50 batches=5 us_min=87.317 us_median=87.587 us_per_call=87.587 gb_s=67.646 gb_s_best=67.855
+-- new kernel lines:
+== k10:k2560_n9728 gpu-trouble before=0
+== k10:k2560_n9728 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n9728.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n9728 K=2560 N=9728 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=155.424 us_median=155.536 us_per_call=155.536 gb_s=90.381 gb_s_best=90.446
+-- new kernel lines:
+== k10:k9728_n2560 gpu-trouble before=0
+== k10:k9728_n2560 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k9728_n2560.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k9728_n2560 K=9728 N=2560 max_rel_err=1.05478506e-08 max_rel_err_after=1.05478506e-08 status=PASS repeats=50 batches=5 us_min=145.566 us_median=145.652 us_per_call=145.652 gb_s=96.514 gb_s_best=96.571
+-- new kernel lines:
+== k10:k2560_n151936 gpu-trouble before=0
+== k10:k2560_n151936 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k2560_n151936.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k2560_n151936 K=2560 N=151936 max_rel_err=2.18904211e-08 max_rel_err_after=2.18904211e-08 status=PASS repeats=50 batches=5 us_min=2230.575 us_median=2230.679 us_per_call=2230.679 gb_s=98.358 gb_s_best=98.363
+-- new kernel lines:
+== k10:k14336_n4096 gpu-trouble before=0
+== k10:k14336_n4096 rc=0 gpu-trouble after=0 log=~/rocm-src/hip-stage3/q40/logs/k10-k14336_n4096.log
+softaql: active (PM4 translation, timeout 5000 ms)
+alloc=dev kernel=k10 shape=k14336_n4096 K=14336 N=4096 max_rel_err=8.7277737e-09 max_rel_err_after=8.7277737e-09 status=PASS repeats=50 batches=5 us_min=326.349 us_median=326.668 us_per_call=326.668 gb_s=101.338 gb_s_best=101.437
+-- new kernel lines:
+run-q40.sh: PASS
+QWEN_RC=0
+DONE
+##### stage3b vulkan
+trouble start 2
+== llama.cpp-master-q40
+rc=0 trouble=2
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | --------------: | -------------------: |
+| qwen3 4B Q4_0                  |   2.21 GiB |     4.02 B | Vulkan     |  -1 |   0 |            tg16 |         30.20 ± 0.00 |
+MUL_MAT_ADD MUL_MAT_VEC q4_0 m=2560 n=1 k=4096: 35 x 65.863 us = 2305.23 us (318.369 GFLOPS/s)
+MUL_MAT_ADD MUL_MAT_VEC q4_0 m=2560 n=1 k=9728: 32 x 142.739 us = 4567.65 us (348.922 GFLOPS/s)
+MUL_MAT_ADD MUL_MAT_VEC q4_1 m=2560 n=1 k=9728: 4 x 224.725 us = 898.9 us (221.626 GFLOPS/s)
+MUL_MAT_VEC f16 m=128 n=1 k=256 batch=32: 36 x 27.272 us = 981.81 us (76.746 GFLOPS/s)
+MUL_MAT_VEC f16 m=256 n=1 k=128 batch=32: 36 x 24.81 us = 893.19 us (84.1955 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=1024 n=1 k=2560: 72 x 22.015 us = 1585.08 us (238.104 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=2560 n=1 k=4096: 1 x 64.93 us = 64.93 us (322.947 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=4096 n=1 k=2560: 36 x 67.469 us = 2428.9 us (310.769 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=9728 n=1 k=2560: 72 x 148.825 us = 10715.5 us (334.603 GFLOPS/s)
+MUL_MAT_VEC q6_K m=151936 n=1 k=2560: 1 x 3865.82 us = 3865.82 us (201.189 GFLOPS/s)
+Total time: 30615.7 us.
+== llama.cpp-master
+rc=0 trouble=2
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | --------------: | -------------------: |
+| qwen3 4B Q4_0                  |   2.21 GiB |     4.02 B | Vulkan     |  -1 |   0 |            tg16 |         26.22 ± 0.00 |
+MUL_MAT_ADD MUL_MAT_VEC q4_0 m=2560 n=1 k=4096: 35 x 82.004 us = 2870.15 us (255.706 GFLOPS/s)
+MUL_MAT_ADD MUL_MAT_VEC q4_0 m=2560 n=1 k=9728: 32 x 178.683 us = 5717.86 us (278.733 GFLOPS/s)
+MUL_MAT_ADD MUL_MAT_VEC q4_1 m=2560 n=1 k=9728: 4 x 224.982 us = 899.93 us (221.372 GFLOPS/s)
+MUL_MAT_VEC f16 m=128 n=1 k=256 batch=32: 36 x 27.143 us = 977.15 us (77.112 GFLOPS/s)
+MUL_MAT_VEC f16 m=256 n=1 k=128 batch=32: 36 x 24.55 us = 883.82 us (85.0881 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=1024 n=1 k=2560: 72 x 26.675 us = 1920.63 us (196.505 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=2560 n=1 k=4096: 1 x 80.86 us = 80.86 us (259.324 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=4096 n=1 k=2560: 36 x 82.194 us = 2959 us (255.095 GFLOPS/s)
+MUL_MAT_VEC q4_0 m=9728 n=1 k=2560: 72 x 181.73 us = 13084.6 us (274.019 GFLOPS/s)
+MUL_MAT_VEC q6_K m=151936 n=1 k=2560: 1 x 3868.1 us = 3868.1 us (201.07 GFLOPS/s)
+Total time: 35543 us.
+DONE
+##### stage4
+== base-verify rc=0  gpu-trouble lines before=0 after=0  log=logs/base-verify.log
+softaql: active (PM4 translation, timeout 5000 ms)
+karg: scope=system rounds=256 stale=0
+karg: scope=agent rounds=256 stale=0
+RESULT karg OK
+kargline: scope=system rounds=256 stale=0
+kargline: scope=agent rounds=256 stale=0
+RESULT kargline OK
+chain: elems=4096 steps=64 round=0 wrong=0
+chain: elems=4096 steps=64 round=1 wrong=0
+chain: elems=4096 steps=64 round=2 wrong=0
+chain: elems=1048576 steps=64 round=0 wrong=0
+chain: elems=1048576 steps=64 round=1 wrong=0
+chain: elems=1048576 steps=64 round=2 wrong=0
+RESULT chain OK
+cpuwrite: scope=system rounds=32 rounds_with_stale_input=0
+cpuwrite: scope=agent rounds=32 rounds_with_stale_input=0
+INFO cpuwrite: agent-scope dispatch saw (no stale input observed) CPU-rewritten input
+RESULT cpuwrite OK
+readback: scope=system rounds=32 wrong_before_flush=0 wrong_after_flush=0
+readback: scope=agent rounds=32 wrong_before_flush=0 wrong_after_flush=0
+INFO readback: agent-scope output was already CPU-visible before the system-scope flush
+RESULT readback OK
+RESULT OK
+-- new kernel lines:
+== base rc=0  gpu-trouble lines before=0 after=0  log=logs/base.log
+softaql: active (PM4 translation, timeout 5000 ms)
+kernel,batch,barrier,scope,wait,reps,us_per_dispatch,best_us,cpu_submit_us,data
+empty,1,0,system,barrier,500,13.575,12.037,2.900,ok
+## config kernel=empty batch=1 barrier=0 scope=system wait=barrier
+empty,10,0,system,barrier,100,7.894,7.730,1.135,ok
+## config kernel=empty batch=10 barrier=0 scope=system wait=barrier
+empty,100,0,system,barrier,20,7.446,7.374,0.638,ok
+## config kernel=empty batch=100 barrier=0 scope=system wait=barrier
+empty,1000,0,system,barrier,5,7.395,7.386,4.063,ok
+## config kernel=empty batch=1000 barrier=0 scope=system wait=barrier
+empty,1,1,system,barrier,500,13.029,11.931,1.590,ok
+## config kernel=empty batch=1 barrier=1 scope=system wait=barrier
+empty,10,1,system,barrier,100,7.802,7.688,1.046,ok
+## config kernel=empty batch=10 barrier=1 scope=system wait=barrier
+empty,100,1,system,barrier,20,7.423,7.378,0.640,ok
+## config kernel=empty batch=100 barrier=1 scope=system wait=barrier
+empty,1000,1,system,barrier,5,7.384,7.365,4.062,ok
+## config kernel=empty batch=1000 barrier=1 scope=system wait=barrier
+empty,1,0,agent,barrier,500,13.437,11.937,1.197,ok
+## config kernel=empty batch=1 barrier=0 scope=agent wait=barrier
+empty,10,0,agent,barrier,100,7.841,7.750,0.600,ok
+## config kernel=empty batch=10 barrier=0 scope=agent wait=barrier
+empty,100,0,agent,barrier,20,7.416,7.391,0.593,ok
+## config kernel=empty batch=100 barrier=0 scope=agent wait=barrier
+empty,1000,0,agent,barrier,5,7.385,7.354,4.056,ok
+## config kernel=empty batch=1000 barrier=0 scope=agent wait=barrier
+empty,1,1,agent,barrier,500,13.362,12.158,0.864,ok
+## config kernel=empty batch=1 barrier=1 scope=agent wait=barrier
+empty,10,1,agent,barrier,100,7.864,7.736,0.607,ok
+## config kernel=empty batch=10 barrier=1 scope=agent wait=barrier
+empty,100,1,agent,barrier,20,7.423,7.392,0.624,ok
+## config kernel=empty batch=100 barrier=1 scope=agent wait=barrier
+empty,1000,1,agent,barrier,5,7.370,7.352,4.052,ok
+## config kernel=empty batch=1000 barrier=1 scope=agent wait=barrier
+one,1,0,system,barrier,500,13.476,11.901,0.839,ok
+## config kernel=one batch=1 barrier=0 scope=system wait=barrier
+one,10,0,system,barrier,100,8.015,7.884,0.618,ok
+## config kernel=one batch=10 barrier=0 scope=system wait=barrier
+one,100,0,system,barrier,20,7.172,7.131,0.615,ok
+## config kernel=one batch=100 barrier=0 scope=system wait=barrier
+one,1000,0,system,barrier,5,7.055,7.037,3.875,ok
+## config kernel=one batch=1000 barrier=0 scope=system wait=barrier
+one,1,1,system,barrier,500,13.505,12.506,0.827,ok
+## config kernel=one batch=1 barrier=1 scope=system wait=barrier
+one,10,1,system,barrier,100,8.006,7.850,0.612,ok
+## config kernel=one batch=10 barrier=1 scope=system wait=barrier
+one,100,1,system,barrier,20,7.180,7.134,0.612,ok
+## config kernel=one batch=100 barrier=1 scope=system wait=barrier
+one,1000,1,system,barrier,5,7.064,7.045,3.875,ok
+## config kernel=one batch=1000 barrier=1 scope=system wait=barrier
+one,1,0,agent,barrier,500,13.553,12.527,0.820,ok
+## config kernel=one batch=1 barrier=0 scope=agent wait=barrier
+one,10,0,agent,barrier,100,8.005,7.861,0.612,ok
+## config kernel=one batch=10 barrier=0 scope=agent wait=barrier
+one,100,0,agent,barrier,20,7.168,7.137,0.593,ok
+## config kernel=one batch=100 barrier=0 scope=agent wait=barrier
+one,1000,0,agent,barrier,5,7.069,7.040,3.883,ok
+## config kernel=one batch=1000 barrier=0 scope=agent wait=barrier
+one,1,1,agent,barrier,500,13.530,12.537,0.830,ok
+## config kernel=one batch=1 barrier=1 scope=agent wait=barrier
+one,10,1,agent,barrier,100,7.998,7.849,0.607,ok
+## config kernel=one batch=10 barrier=1 scope=agent wait=barrier
+one,100,1,agent,barrier,20,7.172,7.132,0.598,ok
+## config kernel=one batch=100 barrier=1 scope=agent wait=barrier
+one,1000,1,agent,barrier,5,7.059,7.049,3.879,ok
+## config kernel=one batch=1000 barrier=1 scope=agent wait=barrier
+RESULT OK
+-- new kernel lines:
+== eop1 rc=0  gpu-trouble lines before=0 after=0  log=logs/eop1.log
+softaql: fence trim active (mask 0x04)
+softaql: active (PM4 translation, timeout 2000 ms)
+empty batch=1    barrier=1 scope=agent  wait=barrier reps=3      13.674 us/dispatch  (best   12.073, cpu submit   0.974)  ok
+## config kernel=empty batch=1 barrier=1 scope=agent wait=barrier
+RESULT OK
+-- new kernel lines:
+== base-ts rc=0  gpu-trouble lines before=0 after=0  log=logs/base-ts.log
+softaql: active (PM4 translation, timeout 5000 ms)
+empty batch=100  barrier=0 scope=system wait=barrier reps=20      9.932 us/dispatch  (best    9.853, cpu submit   0.630)  ok
+## config kernel=empty batch=100 barrier=0 scope=system wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x00 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=89.0 min=48 max=134
+softaql-ts:   launch_drain n=2100 avg=197.1 min=56 max=980
+softaql-ts:   eop_wait     n=2100 avg=450.0 min=318 max=1150
+softaql-ts:   post_acquire n=2100 avg=67.3 min=35 max=151
+softaql-ts:   ib_total     n=2100 avg=803.4 min=736 max=1440
+softaql-ts:   ring_gap     n=2078 avg=324118342.1 min=113 max=673517538895
+softaql-ts:   period       n=2078 avg=324119145.1 min=905 max=673517538895
+empty batch=100  barrier=1 scope=system wait=barrier reps=20      9.916 us/dispatch  (best    9.838, cpu submit   0.626)  ok
+## config kernel=empty batch=100 barrier=1 scope=system wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x00 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=89.9 min=50 max=134
+softaql-ts:   launch_drain n=2100 avg=193.4 min=56 max=610
+softaql-ts:   eop_wait     n=2100 avg=451.8 min=318 max=1073
+softaql-ts:   post_acquire n=2100 avg=67.3 min=36 max=114
+softaql-ts:   ib_total     n=2100 avg=802.3 min=739 max=1334
+softaql-ts:   ring_gap     n=2078 avg=324119496.7 min=109 max=673519939173
+softaql-ts:   period       n=2078 avg=324120298.8 min=910 max=673519939173
+empty batch=100  barrier=0 scope=agent  wait=barrier reps=20      9.922 us/dispatch  (best    9.811, cpu submit   0.651)  ok
+## config kernel=empty batch=100 barrier=0 scope=agent wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x00 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=89.6 min=49 max=151
+softaql-ts:   launch_drain n=2100 avg=194.7 min=56 max=609
+softaql-ts:   eop_wait     n=2100 avg=450.8 min=319 max=877
+softaql-ts:   post_acquire n=2100 avg=67.1 min=35 max=90
+softaql-ts:   ib_total     n=2100 avg=802.2 min=736 max=1126
+softaql-ts:   ring_gap     n=2078 avg=324120653.7 min=161 max=673522342870
+softaql-ts:   period       n=2078 avg=324121455.7 min=908 max=673522342870
+empty batch=100  barrier=1 scope=agent  wait=barrier reps=20      9.931 us/dispatch  (best    9.863, cpu submit   0.625)  ok
+## config kernel=empty batch=100 barrier=1 scope=agent wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x00 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=90.6 min=45 max=133
+softaql-ts:   launch_drain n=2100 avg=191.3 min=57 max=768
+softaql-ts:   eop_wait     n=2100 avg=454.5 min=318 max=881
+softaql-ts:   post_acquire n=2100 avg=67.6 min=36 max=154
+softaql-ts:   ib_total     n=2100 avg=804.0 min=735 max=1398
+softaql-ts:   ring_gap     n=2078 avg=324121797.2 min=109 max=673524720137
+softaql-ts:   period       n=2078 avg=324122601.2 min=909 max=673524720137
+RESULT OK
+-- new kernel lines:
+== trim-karg rc=1  gpu-trouble lines before=0 after=0  log=logs/trim-karg.log
+softaql: fence trim active (mask 0x07)
+softaql: active (PM4 translation, timeout 5000 ms)
+karg: scope=system rounds=256 stale=0
+karg: scope=agent rounds=256 stale=255
+RESULT karg FAIL
+RESULT FAIL
+-- new kernel lines:
+STOP at trim-karg
+DONE
+=== stage4b mask 0x06
+== trim-karg rc=0  gpu-trouble lines before=0 after=0  log=logs/trim-karg.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+karg: scope=system rounds=256 stale=0
+karg: scope=agent rounds=256 stale=0
+RESULT karg OK
+RESULT OK
+-- new kernel lines:
+== trim-kargl rc=0  gpu-trouble lines before=0 after=0  log=logs/trim-kargl.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+kargline: scope=system rounds=256 stale=0
+kargline: scope=agent rounds=256 stale=0
+RESULT kargline OK
+RESULT OK
+-- new kernel lines:
+== trim-chain rc=0  gpu-trouble lines before=0 after=0  log=logs/trim-chain.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+chain: elems=4096 steps=64 round=0 wrong=0
+chain: elems=4096 steps=64 round=1 wrong=0
+chain: elems=4096 steps=64 round=2 wrong=0
+chain: elems=1048576 steps=64 round=0 wrong=0
+chain: elems=1048576 steps=64 round=1 wrong=0
+chain: elems=1048576 steps=64 round=2 wrong=0
+RESULT chain OK
+RESULT OK
+-- new kernel lines:
+== trim-chainw rc=0  gpu-trouble lines before=0 after=0  log=logs/trim-chainw.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+chain: elems=4096 steps=64 round=0 wrong=0
+chain: elems=4096 steps=64 round=1 wrong=0
+chain: elems=4096 steps=64 round=2 wrong=0
+chain: elems=1048576 steps=64 round=0 wrong=0
+chain: elems=1048576 steps=64 round=1 wrong=0
+chain: elems=1048576 steps=64 round=2 wrong=0
+RESULT chain OK
+RESULT OK
+-- new kernel lines:
+== trim-verify rc=0  gpu-trouble lines before=0 after=0  log=logs/trim-verify.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+karg: scope=system rounds=256 stale=0
+karg: scope=agent rounds=256 stale=0
+RESULT karg OK
+kargline: scope=system rounds=256 stale=0
+kargline: scope=agent rounds=256 stale=0
+RESULT kargline OK
+chain: elems=4096 steps=64 round=0 wrong=0
+chain: elems=4096 steps=64 round=1 wrong=0
+chain: elems=4096 steps=64 round=2 wrong=0
+chain: elems=1048576 steps=64 round=0 wrong=0
+chain: elems=1048576 steps=64 round=1 wrong=0
+chain: elems=1048576 steps=64 round=2 wrong=0
+RESULT chain OK
+cpuwrite: scope=system rounds=32 rounds_with_stale_input=0
+cpuwrite: scope=agent rounds=32 rounds_with_stale_input=0
+INFO cpuwrite: agent-scope dispatch saw (no stale input observed) CPU-rewritten input
+RESULT cpuwrite OK
+readback: scope=system rounds=32 wrong_before_flush=0 wrong_after_flush=0
+readback: scope=agent rounds=32 wrong_before_flush=31 wrong_after_flush=0
+INFO readback: agent-scope output was NOT CPU-visible (L2 write-back matters) before the system-scope flush
+RESULT readback OK
+RESULT OK
+-- new kernel lines:
+== trim rc=0  gpu-trouble lines before=0 after=0  log=logs/trim.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+kernel,batch,barrier,scope,wait,reps,us_per_dispatch,best_us,cpu_submit_us,data
+empty,1,0,system,barrier,500,13.410,12.019,0.824,ok
+## config kernel=empty batch=1 barrier=0 scope=system wait=barrier
+empty,10,0,system,barrier,100,7.932,7.703,0.612,ok
+## config kernel=empty batch=10 barrier=0 scope=system wait=barrier
+empty,100,0,system,barrier,20,7.441,7.389,0.623,ok
+## config kernel=empty batch=100 barrier=0 scope=system wait=barrier
+empty,1000,0,system,barrier,5,7.372,7.351,4.052,ok
+## config kernel=empty batch=1000 barrier=0 scope=system wait=barrier
+empty,1,1,system,barrier,500,13.412,12.090,0.775,ok
+## config kernel=empty batch=1 barrier=1 scope=system wait=barrier
+empty,10,1,system,barrier,100,7.854,7.788,0.603,ok
+## config kernel=empty batch=10 barrier=1 scope=system wait=barrier
+empty,100,1,system,barrier,20,7.424,7.397,0.615,ok
+## config kernel=empty batch=100 barrier=1 scope=system wait=barrier
+empty,1000,1,system,barrier,5,7.358,7.347,4.046,ok
+## config kernel=empty batch=1000 barrier=1 scope=system wait=barrier
+empty,1,0,agent,barrier,500,13.315,11.671,0.773,ok
+## config kernel=empty batch=1 barrier=0 scope=agent wait=barrier
+empty,10,0,agent,barrier,100,7.674,7.541,0.625,ok
+## config kernel=empty batch=10 barrier=0 scope=agent wait=barrier
+empty,100,0,agent,barrier,20,7.126,7.081,0.622,ok
+## config kernel=empty batch=100 barrier=0 scope=agent wait=barrier
+empty,1000,0,agent,barrier,5,7.048,7.032,3.877,ok
+## config kernel=empty batch=1000 barrier=0 scope=agent wait=barrier
+empty,1,1,agent,barrier,500,13.202,11.783,0.791,ok
+## config kernel=empty batch=1 barrier=1 scope=agent wait=barrier
+empty,10,1,agent,barrier,100,7.639,7.566,0.613,ok
+## config kernel=empty batch=10 barrier=1 scope=agent wait=barrier
+empty,100,1,agent,barrier,20,7.123,7.093,0.639,ok
+## config kernel=empty batch=100 barrier=1 scope=agent wait=barrier
+empty,1000,1,agent,barrier,5,7.063,7.030,3.882,ok
+## config kernel=empty batch=1000 barrier=1 scope=agent wait=barrier
+one,1,0,system,barrier,500,13.448,11.914,0.786,ok
+## config kernel=one batch=1 barrier=0 scope=system wait=barrier
+one,10,0,system,barrier,100,7.965,7.864,0.646,ok
+## config kernel=one batch=10 barrier=0 scope=system wait=barrier
+one,100,0,system,barrier,20,7.165,7.145,0.603,ok
+## config kernel=one batch=100 barrier=0 scope=system wait=barrier
+one,1000,0,system,barrier,5,7.061,7.032,3.883,ok
+## config kernel=one batch=1000 barrier=0 scope=system wait=barrier
+one,1,1,system,barrier,500,13.611,12.206,0.811,ok
+## config kernel=one batch=1 barrier=1 scope=system wait=barrier
+one,10,1,system,barrier,100,7.964,7.845,0.608,ok
+## config kernel=one batch=10 barrier=1 scope=system wait=barrier
+one,100,1,system,barrier,20,7.180,7.139,0.606,ok
+## config kernel=one batch=100 barrier=1 scope=system wait=barrier
+one,1000,1,system,barrier,5,7.059,7.038,3.875,ok
+## config kernel=one batch=1000 barrier=1 scope=system wait=barrier
+one,1,0,agent,barrier,500,13.423,12.042,0.781,ok
+## config kernel=one batch=1 barrier=0 scope=agent wait=barrier
+one,10,0,agent,barrier,100,7.781,7.650,0.638,ok
+## config kernel=one batch=10 barrier=0 scope=agent wait=barrier
+one,100,0,agent,barrier,20,7.269,7.225,0.611,ok
+## config kernel=one batch=100 barrier=0 scope=agent wait=barrier
+one,1000,0,agent,barrier,5,7.211,7.183,3.959,ok
+## config kernel=one batch=1000 barrier=0 scope=agent wait=barrier
+one,1,1,agent,barrier,500,13.416,11.934,0.776,ok
+## config kernel=one batch=1 barrier=1 scope=agent wait=barrier
+one,10,1,agent,barrier,100,7.766,7.676,0.625,ok
+## config kernel=one batch=10 barrier=1 scope=agent wait=barrier
+one,100,1,agent,barrier,20,7.267,7.218,0.610,ok
+## config kernel=one batch=100 barrier=1 scope=agent wait=barrier
+one,1000,1,agent,barrier,5,7.201,7.177,3.961,ok
+## config kernel=one batch=1000 barrier=1 scope=agent wait=barrier
+RESULT OK
+-- new kernel lines:
+== trim-ts rc=0  gpu-trouble lines before=0 after=0  log=logs/trim-ts.log
+softaql: fence trim active (mask 0x06)
+softaql: active (PM4 translation, timeout 5000 ms)
+empty batch=100  barrier=0 scope=system wait=barrier reps=20      9.934 us/dispatch  (best    9.821, cpu submit   0.644)  ok
+## config kernel=empty batch=100 barrier=0 scope=system wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x06 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=89.4 min=38 max=206
+softaql-ts:   launch_drain n=2100 avg=196.9 min=39 max=981
+softaql-ts:   eop_wait     n=2100 avg=449.2 min=319 max=1216
+softaql-ts:   post_acquire n=2100 avg=67.2 min=36 max=169
+softaql-ts:   ib_total     n=2100 avg=802.6 min=738 max=1474
+softaql-ts:   ring_gap     n=2078 avg=326166410.7 min=113 max=677773423740
+softaql-ts:   period       n=2078 avg=326167213.0 min=909 max=677773423740
+empty batch=100  barrier=1 scope=system wait=barrier reps=20      9.943 us/dispatch  (best    9.866, cpu submit   0.648)  ok
+## config kernel=empty batch=100 barrier=1 scope=system wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x06 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=90.6 min=50 max=183
+softaql-ts:   launch_drain n=2100 avg=192.0 min=36 max=763
+softaql-ts:   eop_wait     n=2100 avg=454.7 min=317 max=1906
+softaql-ts:   post_acquire n=2100 avg=67.2 min=36 max=110
+softaql-ts:   ib_total     n=2100 avg=804.5 min=737 max=2133
+softaql-ts:   ring_gap     n=2078 avg=326167560.4 min=115 max=677775815189
+softaql-ts:   period       n=2078 avg=326168364.7 min=888 max=677775815189
+empty batch=100  barrier=0 scope=agent  wait=barrier reps=20      9.934 us/dispatch  (best    9.898, cpu submit   0.636)  ok
+## config kernel=empty batch=100 barrier=0 scope=agent wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x06 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=92.8 min=49 max=168
+softaql-ts:   launch_drain n=2100 avg=182.1 min=45 max=818
+softaql-ts:   eop_wait     n=2100 avg=462.4 min=344 max=1051
+softaql-ts:   post_acquire n=2100 avg=66.9 min=36 max=154
+softaql-ts:   ib_total     n=2100 avg=804.2 min=763 max=1305
+softaql-ts:   ring_gap     n=2078 avg=326168705.2 min=112 max=677778195267
+softaql-ts:   period       n=2078 avg=326169509.1 min=932 max=677778195267
+empty batch=100  barrier=1 scope=agent  wait=barrier reps=20      9.930 us/dispatch  (best    9.888, cpu submit   0.635)  ok
+## config kernel=empty batch=100 barrier=1 scope=agent wait=barrier
+softaql-ts: queue=2306048 mode=1 trim=0x06 dispatches=2100 incomplete=0 (GPU clock ticks)
+softaql-ts:   pre_acquire  n=2100 avg=93.0 min=49 max=175
+softaql-ts:   launch_drain n=2100 avg=183.0 min=34 max=395
+softaql-ts:   eop_wait     n=2100 avg=461.4 min=216 max=868
+softaql-ts:   post_acquire n=2100 avg=66.9 min=36 max=150
+softaql-ts:   ib_total     n=2100 avg=804.4 min=496 max=1288
+softaql-ts:   ring_gap     n=2078 avg=326169850.3 min=117 max=677780575858
+softaql-ts:   period       n=2078 avg=326170654.4 min=691 max=677780575858
+RESULT OK
+-- new kernel lines:
+ALL PASS
+DONE
+##### stage5 decoder
+== info gpu-trouble before=0  MemFree: 472 MiB  MemAvailable: 5008 MiB  Cached: 4602 MiB  
+== info rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/info.log  MemFree: 480 MiB  MemAvailable: 5016 MiB  Cached: 4602 MiB  
+gguf: version=3 tensors=398 file=2265.7 MiB
+   [...]
+  blk.*.attn_k.weight                Q4_0 x36               [2560, 1024]
+  blk.*.attn_k_norm.weight           F32 x36                [128]
+  blk.*.attn_norm.weight             F32 x36                [2560]
+  blk.*.attn_output.weight           Q4_0 x36               [4096, 2560]
+  blk.*.attn_q.weight                Q4_0 x36               [2560, 4096]
+  blk.*.attn_q_norm.weight           F32 x36                [128]
+  blk.*.attn_v.weight                Q4_0 x36               [2560, 1024]
+  blk.*.ffn_down.weight              Q4_0 x32, Q4_1 x4      [9728, 2560]
+  blk.*.ffn_gate.weight              Q4_0 x36               [2560, 9728]
+  blk.*.ffn_norm.weight              F32 x36                [2560]
+  blk.*.ffn_up.weight                Q4_0 x36               [2560, 9728]
+  output_norm.weight                 F32 x1                 [2560]
+  token_embd.weight                  Q6_K x1                [2560, 151936]
+model: arch=qwen3 n_layer=36 n_embd=2560 n_ff=9728 n_head=32 n_head_kv=8 head_dim=128 n_vocab=151936
+model: rms_eps=1e-06 rope_freq_base=1e+06 rope=neox eos=151645 output=tied to token_embd.weight (Q6_K)
+-- new kernel lines:
+== cpu-n8 gpu-trouble before=0  MemFree: 480 MiB  MemAvailable: 5015 MiB  Cached: 4602 MiB  
+== cpu-n8 rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/cpu-n8.log  MemFree: 1116 MiB  MemAvailable: 6393 MiB  Cached: 5341 MiB  
+gguf: version=3 tensors=398 file=2265.7 MiB
+  blk.*.attn_k.weight                Q4_0 x36               [2560, 1024]
+  blk.*.attn_k_norm.weight           F32 x36                [128]
+  blk.*.attn_norm.weight             F32 x36                [2560]
+  blk.*.attn_output.weight           Q4_0 x36               [4096, 2560]
+  blk.*.attn_q.weight                Q4_0 x36               [2560, 4096]
+  blk.*.attn_q_norm.weight           F32 x36                [128]
+  blk.*.attn_v.weight                Q4_0 x36               [2560, 1024]
+  blk.*.ffn_down.weight              Q4_0 x32, Q4_1 x4      [9728, 2560]
+  blk.*.ffn_gate.weight              Q4_0 x36               [2560, 9728]
+  blk.*.ffn_norm.weight              F32 x36                [2560]
+  blk.*.ffn_up.weight                Q4_0 x36               [2560, 9728]
+  output_norm.weight                 F32 x1                 [2560]
+  token_embd.weight                  Q6_K x1                [2560, 151936]
+model: arch=qwen3 n_layer=36 n_embd=2560 n_ff=9728 n_head=32 n_head_kv=8 head_dim=128 n_vocab=151936
+model: rms_eps=1e-06 rope_freq_base=1e+06 rope=neox eos=151645 output=tied to token_embd.weight (Q6_K)
+step 0 pos=0 in=785 out=-1 ms=5327.973 launches=0
+step 1 pos=1 in=6722 out=-1 ms=1104.989 launches=0
+step 2 pos=2 in=315 out=-1 ms=1105.137 launches=0
+step 3 pos=3 in=9625 out=-1 ms=1104.997 launches=0
+step 4 pos=4 in=374 out=12095 ms=1391.165 launches=0
+step 5 pos=5 in=12095 out=13 ms=1384.513 launches=0
+step 6 pos=6 in=13 out=576 ms=1386.350 launches=0
+step 7 pos=7 in=576 out=6722 ms=1396.078 launches=0
+step 8 pos=8 in=6722 out=315 ms=1396.026 launches=0
+step 9 pos=9 in=315 out=9856 ms=1385.685 launches=0
+step 10 pos=10 in=9856 out=374 ms=1387.277 launches=0
+step 11 pos=11 in=374 out=19846 ms=1386.173 launches=0
+prompt ids: 785,6722,315,9625,374
+generated ids: 12095,13,576,6722,315,9856,374,19846
+timing: backend=cpu prompt_tokens=5 prompt_ms_per_token=2006.852 gen_tokens=7 gen_ms_per_token=1388.872 gen_tok_per_s=0.720
+-- new kernel lines:
+== selftest gpu-trouble before=0  MemFree: 1117 MiB  MemAvailable: 6394 MiB  Cached: 5341 MiB  
+== selftest rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/selftest.log  MemFree: 1086 MiB  MemAvailable: 6363 MiB  Cached: 5341 MiB  
+selftest: backend=hip
+softaql: active (PM4 translation, timeout 5000 ms)
+selftest matvec_q40       N=1 K=32                           max_abs=1.490e-07 max_rel=4.417e-07 PASS
+selftest matvec_q40       N=3 K=64                           max_abs=1.192e-07 max_rel=8.191e-08 PASS
+selftest matvec_q40       N=7 K=2592                         max_abs=1.431e-06 max_rel=1.666e-07 PASS
+selftest matvec_q40       N=4097 K=32                        max_abs=3.874e-07 max_rel=1.603e-07 PASS
+selftest matvec_q40       N=1024 K=2560                      max_abs=3.815e-06 max_rel=2.743e-07 PASS
+selftest matvec_q40       N=2560 K=9728                      max_abs=1.907e-05 max_rel=6.655e-07 PASS
+selftest matvec_f16       N=1 K=8                            max_abs=0.000e+00 max_rel=0.000e+00 PASS
+selftest matvec_f16       N=3 K=64                           max_abs=1.863e-08 max_rel=8.199e-08 PASS
+selftest matvec_f16       N=7 K=2600                         max_abs=9.537e-07 max_rel=3.055e-07 PASS
+selftest matvec_f16       N=1025 K=2560                      max_abs=2.623e-06 max_rel=4.986e-07 PASS
+selftest rmsnorm          n=1                                max_abs=0.000e+00 max_rel=0.000e+00 PASS
+selftest rmsnorm          n=100                              max_abs=0.000e+00 max_rel=0.000e+00 PASS
+selftest rmsnorm          n=2560                             max_abs=4.768e-07 max_rel=1.880e-07 PASS
+selftest headnorm_rope    heads=8 head_dim=128               max_abs=7.153e-07 max_rel=2.587e-07 PASS
+selftest headnorm_rope    heads=32 head_dim=128              max_abs=7.153e-07 max_rel=2.168e-07 PASS
+selftest headnorm_rope    heads=3 head_dim=256               max_abs=7.153e-07 max_rel=2.491e-07 PASS
+selftest headnorm_rope    heads=5 head_dim=8                 max_abs=2.384e-07 max_rel=1.461e-07 PASS
+selftest attention        T=1 heads=32/8 dim=128 sharp=1     max_abs=0.000e+00 max_rel=0.000e+00 PASS
+selftest attention        T=2 heads=32/8 dim=128 sharp=1     max_abs=1.192e-07 max_rel=1.210e-07 PASS
+selftest attention        T=65 heads=32/8 dim=128 sharp=1    max_abs=8.941e-08 max_rel=3.612e-07 PASS
+selftest attention        T=300 heads=32/8 dim=128 sharp=1   max_abs=6.706e-08 max_rel=5.539e-07 PASS
+selftest attention        T=1024 heads=32/8 dim=128 sharp=1  max_abs=6.333e-08 max_rel=9.505e-07 PASS
+selftest attention        T=300 heads=32/8 dim=128 sharp=40  max_abs=4.411e-06 max_rel=4.415e-06 PASS
+selftest attention        T=64 heads=32/8 dim=128 sharp=400  max_abs=5.901e-06 max_rel=5.901e-06 PASS
+selftest attention        T=77 heads=4/4 dim=256 sharp=3     max_abs=1.788e-07 max_rel=5.100e-07 PASS
+selftest silu_mul         n=100                              max_abs=1.192e-07 max_rel=1.641e-09 PASS
+selftest add              n=100                              max_abs=0.000e+00 max_rel=0.000e+00 PASS
+selftest silu_mul         n=9728                             max_abs=4.768e-07 max_rel=4.287e-09 PASS
+selftest add              n=9728                             max_abs=0.000e+00 max_rel=0.000e+00 PASS
+selftest argmax           n=1000 mode=0 got=310 expect=310 PASS
+selftest argmax           n=151936 mode=0 got=62987 expect=62987 PASS
+selftest argmax           n=151936 mode=1 got=50645 expect=50645 PASS
+selftest argmax           n=4096 mode=2 got=-1 expect=-1 PASS
+selftest: 33 cases, 0 failed: PASS
+-- new kernel lines:
+== nop-64-0 gpu-trouble before=0  MemFree: 1085 MiB  MemAvailable: 6362 MiB  Cached: 5341 MiB  
+== nop-64-0 rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/nop-64-0.log  MemFree: 1094 MiB  MemAvailable: 6372 MiB  Cached: 5341 MiB  
+softaql: active (PM4 translation, timeout 5000 ms)
+nop-bench: backend=hip launches=64 sync_every=0 total_ms=0.506 us_per_launch=7.91 last_value=64 PASS
+-- new kernel lines:
+== check-n1 gpu-trouble before=0  MemFree: 1094 MiB  MemAvailable: 6371 MiB  Cached: 5341 MiB  
+== check-n1 rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/check-n1.log  MemFree: 1239 MiB  MemAvailable: 4255 MiB  Cached: 3175 MiB  
+gguf: version=3 tensors=398 file=2265.7 MiB
+  blk.*.attn_k.weight                Q4_0 x36               [2560, 1024]
+  blk.*.attn_k_norm.weight           F32 x36                [128]
+  blk.*.attn_norm.weight             F32 x36                [2560]
+  blk.*.attn_output.weight           Q4_0 x36               [4096, 2560]
+  blk.*.attn_q.weight                Q4_0 x36               [2560, 4096]
+  blk.*.attn_q_norm.weight           F32 x36                [128]
+  blk.*.attn_v.weight                Q4_0 x36               [2560, 1024]
+  blk.*.ffn_down.weight              Q4_0 x32, Q4_1 x4      [9728, 2560]
+  blk.*.ffn_gate.weight              Q4_0 x36               [2560, 9728]
+  blk.*.ffn_norm.weight              F32 x36                [2560]
+  blk.*.ffn_up.weight                Q4_0 x36               [2560, 9728]
+  output_norm.weight                 F32 x1                 [2560]
+  token_embd.weight                  Q6_K x1                [2560, 151936]
+model: arch=qwen3 n_layer=36 n_embd=2560 n_ff=9728 n_head=32 n_head_kv=8 head_dim=128 n_vocab=151936
+model: rms_eps=1e-06 rope_freq_base=1e+06 rope=neox eos=151645 output=tied to token_embd.weight (Q6_K)
+softaql: active (PM4 translation, timeout 5000 ms)
+device: backend=hip weights: Q4_0 x248 1895.6 MiB, fp16-dense x5 931.9 MiB; device memory: weights 3045.9 MiB in 10 slabs, work+KV(ctx 6) 64.0 MiB in 1 slabs; load 7.1 s
+device: NOTE: 5 matrices are not Q4_0 in this file and run through the slow fp16-dense kernel (2 bytes per weight instead of 0.5625). --requant-q40 converts them (lossy).
+check: the CPU reference rounds the 5 non-Q4_0 matrices to fp16, as the GPU path does, so errors below are kernel errors only. Token ids can differ from a plain --cpu run.
+check step 0 pos=0 in=785 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 1 pos=1 in=6722 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 2 pos=2 in=315 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 3 pos=3 in=9625 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 4 pos=4 in=374 cpu_out=12095 gpu_out=12095 worst_layer_out_rel_so_far=8.303e-06
+
+per-layer output error, worst over 5 positions (max_abs, max_abs / max|ref|):
+  layer  0  max_abs=2.861e-06  max_rel=1.143e-06
+  layer  1  max_abs=2.289e-05  max_rel=8.741e-07
+  layer  2  max_abs=2.670e-05  max_rel=9.444e-07
+  layer  3  max_abs=2.861e-05  max_rel=6.754e-07
+  layer  4  max_abs=3.052e-05  max_rel=6.325e-07
+  layer  5  max_abs=2.861e-05  max_rel=1.008e-06
+  layer  6  max_abs=1.758e-02  max_rel=4.254e-06
+  layer  7  max_abs=1.758e-02  max_rel=4.253e-06
+  layer  8  max_abs=1.758e-02  max_rel=4.253e-06
+  layer  9  max_abs=1.758e-02  max_rel=4.251e-06
+  layer 10  max_abs=1.758e-02  max_rel=4.250e-06
+  layer 11  max_abs=1.758e-02  max_rel=4.249e-06
+  layer 12  max_abs=1.758e-02  max_rel=4.249e-06
+  layer 13  max_abs=1.758e-02  max_rel=4.245e-06
+  layer 14  max_abs=1.758e-02  max_rel=4.245e-06
+  layer 15  max_abs=1.758e-02  max_rel=4.603e-06
+  layer 16  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 17  max_abs=2.246e-02  max_rel=5.112e-06
+  layer 18  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 19  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 20  max_abs=2.246e-02  max_rel=5.112e-06
+  layer 21  max_abs=2.246e-02  max_rel=5.113e-06
+  layer 22  max_abs=2.246e-02  max_rel=5.114e-06
+  layer 23  max_abs=2.246e-02  max_rel=5.116e-06
+  layer 24  max_abs=2.246e-02  max_rel=5.117e-06
+  layer 25  max_abs=2.246e-02  max_rel=5.117e-06
+  layer 26  max_abs=2.246e-02  max_rel=5.116e-06
+  layer 27  max_abs=2.246e-02  max_rel=5.115e-06
+  layer 28  max_abs=2.246e-02  max_rel=5.113e-06
+  layer 29  max_abs=2.246e-02  max_rel=5.150e-06
+  layer 30  max_abs=2.246e-02  max_rel=5.985e-06
+  layer 31  max_abs=2.295e-02  max_rel=5.808e-06
+  layer 32  max_abs=2.295e-02  max_rel=5.228e-06
+  layer 33  max_abs=2.295e-02  max_rel=5.242e-06
+  layer 34  max_abs=1.660e-02  max_rel=5.372e-06
+  layer 35  max_abs=2.246e-02  max_rel=8.303e-06
+
+per-op error, worst over all layers and positions:
+  attn_norm    max_abs=6.714e-04  max_rel=1.008e-05  (worst at layer 33)
+  q            max_abs=3.967e-04  max_rel=1.006e-05  (worst at layer 16)
+  k            max_abs=2.060e-04  max_rel=9.914e-06  (worst at layer 16)
+  v            max_abs=1.411e-04  max_rel=1.098e-05  (worst at layer 22)
+  q_norm_rope  max_abs=5.627e-05  max_rel=5.987e-06  (worst at layer 15)
+  k_norm_rope  max_abs=9.823e-05  max_rel=4.976e-06  (worst at layer 23)
+  attention    max_abs=1.030e-04  max_rel=1.648e-05  (worst at layer 32)
+  attn_output  max_abs=1.469e-04  max_rel=3.677e-05  (worst at layer 32)
+  residual1    max_abs=2.295e-02  max_rel=7.059e-06  (worst at layer 32)
+  ffn_norm     max_abs=7.019e-04  max_rel=9.427e-06  (worst at layer 9)
+  ffn_gate     max_abs=3.052e-04  max_rel=9.962e-06  (worst at layer 16)
+  ffn_up       max_abs=4.272e-04  max_rel=1.005e-05  (worst at layer 14)
+  silu_mul     max_abs=8.789e-03  max_rel=2.386e-05  (worst at layer 3)
+  ffn_down     max_abs=1.758e-02  max_rel=2.494e-05  (worst at layer 8)
+  layer_out    max_abs=2.295e-02  max_rel=8.303e-06  (worst at layer 35)
+  final_norm   max_abs=1.907e-04  max_rel=2.309e-06
+  logits       max_abs=8.535e-05  max_rel=3.990e-06
+prompt ids: 785,6722,315,9625,374
+cpu generated ids: 12095
+gpu generated ids: 12095
+check: backend=hip positions=5 generated=1 token_mismatches=0 worst_rel=3.677e-05 tol=5.0e-04 PASS
+-- new kernel lines:
+== check-n16 gpu-trouble before=0  MemFree: 1240 MiB  MemAvailable: 4256 MiB  Cached: 3176 MiB  
+== check-n16 rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/check-n16.log  MemFree: 1244 MiB  MemAvailable: 4256 MiB  Cached: 3176 MiB  
+gguf: version=3 tensors=398 file=2265.7 MiB
+  blk.*.attn_k.weight                Q4_0 x36               [2560, 1024]
+  blk.*.attn_k_norm.weight           F32 x36                [128]
+  blk.*.attn_norm.weight             F32 x36                [2560]
+  blk.*.attn_output.weight           Q4_0 x36               [4096, 2560]
+  blk.*.attn_q.weight                Q4_0 x36               [2560, 4096]
+  blk.*.attn_q_norm.weight           F32 x36                [128]
+  blk.*.attn_v.weight                Q4_0 x36               [2560, 1024]
+  blk.*.ffn_down.weight              Q4_0 x32, Q4_1 x4      [9728, 2560]
+  blk.*.ffn_gate.weight              Q4_0 x36               [2560, 9728]
+  blk.*.ffn_norm.weight              F32 x36                [2560]
+  blk.*.ffn_up.weight                Q4_0 x36               [2560, 9728]
+  output_norm.weight                 F32 x1                 [2560]
+  token_embd.weight                  Q6_K x1                [2560, 151936]
+model: arch=qwen3 n_layer=36 n_embd=2560 n_ff=9728 n_head=32 n_head_kv=8 head_dim=128 n_vocab=151936
+model: rms_eps=1e-06 rope_freq_base=1e+06 rope=neox eos=151645 output=tied to token_embd.weight (Q6_K)
+softaql: active (PM4 translation, timeout 5000 ms)
+device: backend=hip weights: Q4_0 x248 1895.6 MiB, fp16-dense x5 931.9 MiB; device memory: weights 3045.9 MiB in 10 slabs, work+KV(ctx 21) 64.0 MiB in 1 slabs; load 5.0 s
+device: NOTE: 5 matrices are not Q4_0 in this file and run through the slow fp16-dense kernel (2 bytes per weight instead of 0.5625). --requant-q40 converts them (lossy).
+check: the CPU reference rounds the 5 non-Q4_0 matrices to fp16, as the GPU path does, so errors below are kernel errors only. Token ids can differ from a plain --cpu run.
+check step 0 pos=0 in=785 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 1 pos=1 in=6722 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 2 pos=2 in=315 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 3 pos=3 in=9625 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 4 pos=4 in=374 cpu_out=12095 gpu_out=12095 worst_layer_out_rel_so_far=8.303e-06
+check step 5 pos=5 in=12095 cpu_out=13 gpu_out=13 worst_layer_out_rel_so_far=8.303e-06
+check step 6 pos=6 in=13 cpu_out=576 gpu_out=576 worst_layer_out_rel_so_far=9.438e-06
+check step 7 pos=7 in=576 cpu_out=6722 gpu_out=6722 worst_layer_out_rel_so_far=9.438e-06
+check step 8 pos=8 in=6722 cpu_out=315 gpu_out=315 worst_layer_out_rel_so_far=9.438e-06
+check step 9 pos=9 in=315 cpu_out=9856 gpu_out=9856 worst_layer_out_rel_so_far=9.438e-06
+check step 10 pos=10 in=9856 cpu_out=374 gpu_out=374 worst_layer_out_rel_so_far=9.438e-06
+check step 11 pos=11 in=374 cpu_out=19846 gpu_out=19846 worst_layer_out_rel_so_far=1.555e-05
+check step 12 pos=12 in=19846 cpu_out=13 gpu_out=13 worst_layer_out_rel_so_far=1.555e-05
+check step 13 pos=13 in=13 cpu_out=576 gpu_out=576 worst_layer_out_rel_so_far=1.555e-05
+check step 14 pos=14 in=576 cpu_out=6722 gpu_out=6722 worst_layer_out_rel_so_far=1.555e-05
+check step 15 pos=15 in=6722 cpu_out=315 gpu_out=315 worst_layer_out_rel_so_far=1.555e-05
+check step 16 pos=16 in=315 cpu_out=15344 gpu_out=15344 worst_layer_out_rel_so_far=1.555e-05
+check step 17 pos=17 in=15344 cpu_out=374 gpu_out=374 worst_layer_out_rel_so_far=1.555e-05
+check step 18 pos=18 in=374 cpu_out=21718 gpu_out=21718 worst_layer_out_rel_so_far=1.748e-05
+check step 19 pos=19 in=21718 cpu_out=13 gpu_out=13 worst_layer_out_rel_so_far=1.748e-05
+
+per-layer output error, worst over 20 positions (max_abs, max_abs / max|ref|):
+  layer  0  max_abs=2.861e-06  max_rel=1.143e-06
+  layer  1  max_abs=2.289e-05  max_rel=1.567e-06
+  layer  2  max_abs=2.670e-05  max_rel=9.444e-07
+  layer  3  max_abs=2.861e-05  max_rel=1.743e-06
+  layer  4  max_abs=3.052e-05  max_rel=1.217e-06
+  layer  5  max_abs=2.861e-05  max_rel=1.008e-06
+  layer  6  max_abs=1.758e-02  max_rel=4.254e-06
+  layer  7  max_abs=1.758e-02  max_rel=4.253e-06
+  layer  8  max_abs=1.758e-02  max_rel=4.253e-06
+  layer  9  max_abs=1.758e-02  max_rel=4.251e-06
+  layer 10  max_abs=1.758e-02  max_rel=4.250e-06
+  layer 11  max_abs=1.758e-02  max_rel=4.249e-06
+  layer 12  max_abs=1.758e-02  max_rel=4.249e-06
+  layer 13  max_abs=1.758e-02  max_rel=4.402e-06
+  layer 14  max_abs=1.758e-02  max_rel=4.245e-06
+  layer 15  max_abs=1.758e-02  max_rel=4.603e-06
+  layer 16  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 17  max_abs=2.246e-02  max_rel=5.112e-06
+  layer 18  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 19  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 20  max_abs=2.246e-02  max_rel=5.112e-06
+  layer 21  max_abs=2.246e-02  max_rel=5.848e-06
+  layer 22  max_abs=2.246e-02  max_rel=5.494e-06
+  layer 23  max_abs=2.246e-02  max_rel=6.563e-06
+  layer 24  max_abs=2.246e-02  max_rel=5.117e-06
+  layer 25  max_abs=2.246e-02  max_rel=5.117e-06
+  layer 26  max_abs=2.246e-02  max_rel=5.116e-06
+  layer 27  max_abs=2.246e-02  max_rel=5.115e-06
+  layer 28  max_abs=2.246e-02  max_rel=5.113e-06
+  layer 29  max_abs=2.246e-02  max_rel=5.150e-06
+  layer 30  max_abs=2.246e-02  max_rel=7.227e-06
+  layer 31  max_abs=2.295e-02  max_rel=7.811e-06
+  layer 32  max_abs=2.295e-02  max_rel=8.542e-06
+  layer 33  max_abs=2.295e-02  max_rel=6.595e-06
+  layer 34  max_abs=1.660e-02  max_rel=5.674e-06
+  layer 35  max_abs=2.246e-02  max_rel=1.748e-05
+
+per-op error, worst over all layers and positions:
+  attn_norm    max_abs=6.714e-04  max_rel=1.008e-05  (worst at layer 33)
+  q            max_abs=3.967e-04  max_rel=1.006e-05  (worst at layer 16)
+  k            max_abs=2.060e-04  max_rel=1.780e-05  (worst at layer 14)
+  v            max_abs=2.136e-04  max_rel=2.225e-05  (worst at layer 13)
+  q_norm_rope  max_abs=6.664e-05  max_rel=9.266e-06  (worst at layer 20)
+  k_norm_rope  max_abs=1.392e-04  max_rel=7.841e-06  (worst at layer 22)
+  attention    max_abs=2.050e-04  max_rel=2.771e-05  (worst at layer 14)
+  attn_output  max_abs=3.586e-04  max_rel=4.638e-05  (worst at layer 16)
+  residual1    max_abs=2.295e-02  max_rel=9.365e-06  (worst at layer 32)
+  ffn_norm     max_abs=7.019e-04  max_rel=9.427e-06  (worst at layer 9)
+  ffn_gate     max_abs=3.052e-04  max_rel=1.774e-05  (worst at layer 14)
+  ffn_up       max_abs=4.272e-04  max_rel=2.893e-05  (worst at layer 14)
+  silu_mul     max_abs=8.789e-03  max_rel=3.724e-05  (worst at layer 13)
+  ffn_down     max_abs=1.758e-02  max_rel=5.184e-05  (worst at layer 16)
+  layer_out    max_abs=2.295e-02  max_rel=1.748e-05  (worst at layer 35)
+  final_norm   max_abs=2.594e-04  max_rel=3.777e-06
+  logits       max_abs=1.335e-04  max_rel=6.207e-06
+prompt ids: 785,6722,315,9625,374
+cpu generated ids: 12095,13,576,6722,315,9856,374,19846,13,576,6722,315,15344,374,21718,13
+gpu generated ids: 12095,13,576,6722,315,9856,374,19846,13,576,6722,315,15344,374,21718,13
+check: backend=hip positions=20 generated=16 token_mismatches=0 worst_rel=5.184e-05 tol=5.0e-04 PASS
+-- new kernel lines:
+== check-n64 gpu-trouble before=0  MemFree: 1242 MiB  MemAvailable: 4253 MiB  Cached: 3176 MiB  
+== check-n64 rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/check-n64.log  MemFree: 1237 MiB  MemAvailable: 4247 MiB  Cached: 3175 MiB  
+gguf: version=3 tensors=398 file=2265.7 MiB
+  blk.*.attn_k.weight                Q4_0 x36               [2560, 1024]
+  blk.*.attn_k_norm.weight           F32 x36                [128]
+  blk.*.attn_norm.weight             F32 x36                [2560]
+  blk.*.attn_output.weight           Q4_0 x36               [4096, 2560]
+  blk.*.attn_q.weight                Q4_0 x36               [2560, 4096]
+  blk.*.attn_q_norm.weight           F32 x36                [128]
+  blk.*.attn_v.weight                Q4_0 x36               [2560, 1024]
+  blk.*.ffn_down.weight              Q4_0 x32, Q4_1 x4      [9728, 2560]
+  blk.*.ffn_gate.weight              Q4_0 x36               [2560, 9728]
+  blk.*.ffn_norm.weight              F32 x36                [2560]
+  blk.*.ffn_up.weight                Q4_0 x36               [2560, 9728]
+  output_norm.weight                 F32 x1                 [2560]
+  token_embd.weight                  Q6_K x1                [2560, 151936]
+model: arch=qwen3 n_layer=36 n_embd=2560 n_ff=9728 n_head=32 n_head_kv=8 head_dim=128 n_vocab=151936
+model: rms_eps=1e-06 rope_freq_base=1e+06 rope=neox eos=151645 output=tied to token_embd.weight (Q6_K)
+softaql: active (PM4 translation, timeout 5000 ms)
+device: backend=hip weights: Q4_0 x248 1895.6 MiB, fp16-dense x5 931.9 MiB; device memory: weights 3045.9 MiB in 10 slabs, work+KV(ctx 69) 64.0 MiB in 1 slabs; load 5.2 s
+device: NOTE: 5 matrices are not Q4_0 in this file and run through the slow fp16-dense kernel (2 bytes per weight instead of 0.5625). --requant-q40 converts them (lossy).
+check: the CPU reference rounds the 5 non-Q4_0 matrices to fp16, as the GPU path does, so errors below are kernel errors only. Token ids can differ from a plain --cpu run.
+check step 0 pos=0 in=785 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 1 pos=1 in=6722 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 2 pos=2 in=315 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 3 pos=3 in=9625 cpu_out=-1 gpu_out=-1 worst_layer_out_rel_so_far=8.303e-06
+check step 4 pos=4 in=374 cpu_out=12095 gpu_out=12095 worst_layer_out_rel_so_far=8.303e-06
+check step 5 pos=5 in=12095 cpu_out=13 gpu_out=13 worst_layer_out_rel_so_far=8.303e-06
+check step 6 pos=6 in=13 cpu_out=576 gpu_out=576 worst_layer_out_rel_so_far=9.438e-06
+check step 7 pos=7 in=576 cpu_out=6722 gpu_out=6722 worst_layer_out_rel_so_far=9.438e-06
+   [...]
+check step 49 pos=49 in=576 cpu_out=6722 gpu_out=6722 worst_layer_out_rel_so_far=3.322e-05
+check step 50 pos=50 in=6722 cpu_out=315 gpu_out=315 worst_layer_out_rel_so_far=3.322e-05
+check step 51 pos=51 in=315 cpu_out=279 gpu_out=279 worst_layer_out_rel_so_far=3.326e-05
+check step 52 pos=52 in=279 cpu_out=25662 gpu_out=25662 worst_layer_out_rel_so_far=3.326e-05
+check step 53 pos=53 in=25662 cpu_out=374 gpu_out=374 worst_layer_out_rel_so_far=3.326e-05
+check step 54 pos=54 in=374 cpu_out=37741 gpu_out=37741 worst_layer_out_rel_so_far=3.326e-05
+check step 55 pos=55 in=37741 cpu_out=13 gpu_out=13 worst_layer_out_rel_so_far=3.326e-05
+check step 56 pos=56 in=13 cpu_out=576 gpu_out=576 worst_layer_out_rel_so_far=3.326e-05
+check step 57 pos=57 in=576 cpu_out=6722 gpu_out=6722 worst_layer_out_rel_so_far=3.326e-05
+check step 58 pos=58 in=6722 cpu_out=315 gpu_out=315 worst_layer_out_rel_so_far=3.326e-05
+check step 59 pos=59 in=315 cpu_out=34898 gpu_out=34898 worst_layer_out_rel_so_far=4.274e-05
+check step 60 pos=60 in=34898 cpu_out=374 gpu_out=374 worst_layer_out_rel_so_far=4.274e-05
+check step 61 pos=61 in=374 cpu_out=46287 gpu_out=46287 worst_layer_out_rel_so_far=4.274e-05
+check step 62 pos=62 in=46287 cpu_out=13 gpu_out=13 worst_layer_out_rel_so_far=4.274e-05
+check step 63 pos=63 in=13 cpu_out=576 gpu_out=576 worst_layer_out_rel_so_far=4.274e-05
+check step 64 pos=64 in=576 cpu_out=6722 gpu_out=6722 worst_layer_out_rel_so_far=4.274e-05
+check step 65 pos=65 in=6722 cpu_out=315 gpu_out=315 worst_layer_out_rel_so_far=4.274e-05
+check step 66 pos=66 in=315 cpu_out=29121 gpu_out=29121 worst_layer_out_rel_so_far=4.274e-05
+check step 67 pos=67 in=29121 cpu_out=374 gpu_out=374 worst_layer_out_rel_so_far=4.274e-05
+
+per-layer output error, worst over 68 positions (max_abs, max_abs / max|ref|):
+  layer  0  max_abs=6.199e-06  max_rel=2.101e-06
+  layer  1  max_abs=6.485e-05  max_rel=1.656e-06
+  layer  2  max_abs=6.866e-05  max_rel=1.583e-06
+  layer  3  max_abs=6.866e-05  max_rel=1.743e-06
+  layer  4  max_abs=6.104e-05  max_rel=1.217e-06
+  layer  5  max_abs=6.866e-05  max_rel=1.205e-06
+  layer  6  max_abs=1.758e-02  max_rel=6.532e-06
+  layer  7  max_abs=1.758e-02  max_rel=5.234e-06
+  layer  8  max_abs=1.758e-02  max_rel=4.253e-06
+  layer  9  max_abs=1.758e-02  max_rel=4.251e-06
+  layer 10  max_abs=1.758e-02  max_rel=4.250e-06
+  layer 11  max_abs=1.758e-02  max_rel=4.249e-06
+  layer 12  max_abs=1.758e-02  max_rel=4.249e-06
+  layer 13  max_abs=1.758e-02  max_rel=4.402e-06
+  layer 14  max_abs=1.758e-02  max_rel=4.245e-06
+  layer 15  max_abs=1.758e-02  max_rel=4.603e-06
+  layer 16  max_abs=2.246e-02  max_rel=7.424e-06
+  layer 17  max_abs=2.246e-02  max_rel=1.083e-05
+  layer 18  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 19  max_abs=2.246e-02  max_rel=5.111e-06
+  layer 20  max_abs=2.246e-02  max_rel=5.112e-06
+  layer 21  max_abs=2.246e-02  max_rel=5.848e-06
+  layer 22  max_abs=2.246e-02  max_rel=5.494e-06
+  layer 23  max_abs=2.246e-02  max_rel=6.563e-06
+  layer 24  max_abs=2.246e-02  max_rel=5.117e-06
+  layer 25  max_abs=2.246e-02  max_rel=5.117e-06
+  layer 26  max_abs=2.246e-02  max_rel=5.116e-06
+  layer 27  max_abs=2.246e-02  max_rel=5.115e-06
+  layer 28  max_abs=2.246e-02  max_rel=5.113e-06
+  layer 29  max_abs=2.246e-02  max_rel=5.150e-06
+  layer 30  max_abs=2.246e-02  max_rel=7.227e-06
+  layer 31  max_abs=2.295e-02  max_rel=7.811e-06
+  layer 32  max_abs=2.295e-02  max_rel=8.542e-06
+  layer 33  max_abs=2.295e-02  max_rel=6.595e-06
+  layer 34  max_abs=1.660e-02  max_rel=5.674e-06
+  layer 35  max_abs=2.246e-02  max_rel=4.274e-05
+
+per-op error, worst over all layers and positions:
+  attn_norm    max_abs=6.714e-04  max_rel=1.008e-05  (worst at layer 33)
+  q            max_abs=3.967e-04  max_rel=1.743e-05  (worst at layer 14)
+  k            max_abs=2.060e-04  max_rel=3.697e-05  (worst at layer 14)
+  v            max_abs=2.136e-04  max_rel=4.441e-05  (worst at layer 14)
+  q_norm_rope  max_abs=1.097e-04  max_rel=1.017e-05  (worst at layer 23)
+  k_norm_rope  max_abs=3.672e-04  max_rel=2.420e-05  (worst at layer 15)
+  attention    max_abs=2.050e-04  max_rel=4.969e-05  (worst at layer 14)
+  attn_output  max_abs=4.997e-04  max_rel=5.917e-05  (worst at layer 17)
+  residual1    max_abs=2.295e-02  max_rel=1.480e-05  (worst at layer 18)
+  ffn_norm     max_abs=7.019e-04  max_rel=1.074e-05  (worst at layer 8)
+  ffn_gate     max_abs=3.052e-04  max_rel=2.600e-05  (worst at layer 14)
+  ffn_up       max_abs=4.272e-04  max_rel=3.823e-05  (worst at layer 14)
+  silu_mul     max_abs=8.789e-03  max_rel=5.244e-05  (worst at layer 13)
+  ffn_down     max_abs=1.758e-02  max_rel=5.334e-05  (worst at layer 15)
+  layer_out    max_abs=2.295e-02  max_rel=4.274e-05  (worst at layer 35)
+  final_norm   max_abs=2.594e-04  max_rel=4.772e-06
+  logits       max_abs=1.335e-04  max_rel=6.207e-06
+prompt ids: 785,6722,315,9625,374
+cpu generated ids: 12095,13,576,6722,315,9856,374,19846,13,576,6722,315,15344,374,21718,13,576,6722,315,17689,374,24081,13,576,6722,315,24427,374,45826,13,576,6722,315,33311,374,80701,13,576,6722,315,32961,374,37169,13,576,6722,315,279,25662,374,37741,13,576,6722,315,34898,374,46287,13,576,6722,315,29121,374
+gpu generated ids: 12095,13,576,6722,315,9856,374,19846,13,576,6722,315,15344,374,21718,13,576,6722,315,17689,374,24081,13,576,6722,315,24427,374,45826,13,576,6722,315,33311,374,80701,13,576,6722,315,32961,374,37169,13,576,6722,315,279,25662,374,37741,13,576,6722,315,34898,374,46287,13,576,6722,315,29121,374
+check: backend=hip positions=68 generated=64 token_mismatches=0 worst_rel=5.917e-05 tol=5.0e-04 PASS
+-- new kernel lines:
+== gen-n64 gpu-trouble before=0  MemFree: 1235 MiB  MemAvailable: 4245 MiB  Cached: 3175 MiB  
+== gen-n64 rc=0 gpu-trouble after=0 log=~/rocm-src/qdec/logs/gen-n64.log  MemFree: 3414 MiB  MemAvailable: 4250 MiB  Cached: 1003 MiB  
+gguf: version=3 tensors=398 file=2265.7 MiB
+  blk.*.attn_k.weight                Q4_0 x36               [2560, 1024]
+  blk.*.attn_k_norm.weight           F32 x36                [128]
+  blk.*.attn_norm.weight             F32 x36                [2560]
+  blk.*.attn_output.weight           Q4_0 x36               [4096, 2560]
+  blk.*.attn_q.weight                Q4_0 x36               [2560, 4096]
+  blk.*.attn_q_norm.weight           F32 x36                [128]
+  blk.*.attn_v.weight                Q4_0 x36               [2560, 1024]
+  blk.*.ffn_down.weight              Q4_0 x32, Q4_1 x4      [9728, 2560]
+  blk.*.ffn_gate.weight              Q4_0 x36               [2560, 9728]
+  blk.*.ffn_norm.weight              F32 x36                [2560]
+  blk.*.ffn_up.weight                Q4_0 x36               [2560, 9728]
+  output_norm.weight                 F32 x1                 [2560]
+  token_embd.weight                  Q6_K x1                [2560, 151936]
+model: arch=qwen3 n_layer=36 n_embd=2560 n_ff=9728 n_head=32 n_head_kv=8 head_dim=128 n_vocab=151936
+model: rms_eps=1e-06 rope_freq_base=1e+06 rope=neox eos=151645 output=tied to token_embd.weight (Q6_K)
+softaql: active (PM4 translation, timeout 5000 ms)
+device: backend=hip weights: Q4_0 x248 1895.6 MiB, fp16-dense x5 931.9 MiB; device memory: weights 3045.9 MiB in 10 slabs, work+KV(ctx 69) 64.0 MiB in 1 slabs; load 5.2 s
+device: NOTE: 5 matrices are not Q4_0 in this file and run through the slow fp16-dense kernel (2 bytes per weight instead of 0.5625). --requant-q40 converts them (lossy).
+step 0 pos=0 in=785 out=-1 ms=81.747 launches=540
+step 1 pos=1 in=6722 out=-1 ms=62.326 launches=540
+step 2 pos=2 in=315 out=-1 ms=29.491 launches=540
+step 3 pos=3 in=9625 out=-1 ms=70.027 launches=540
+step 4 pos=4 in=374 out=12095 ms=34.643 launches=543
+step 5 pos=5 in=12095 out=13 ms=68.607 launches=543
+step 6 pos=6 in=13 out=576 ms=63.141 launches=543
+step 7 pos=7 in=576 out=6722 ms=34.699 launches=543
+step 8 pos=8 in=6722 out=315 ms=34.728 launches=543
+step 9 pos=9 in=315 out=9856 ms=34.705 launches=543
+step 10 pos=10 in=9856 out=374 ms=34.843 launches=543
+step 11 pos=11 in=374 out=19846 ms=34.829 launches=543
+step 12 pos=12 in=19846 out=13 ms=75.599 launches=543
+step 13 pos=13 in=13 out=576 ms=34.722 launches=543
+step 14 pos=14 in=576 out=6722 ms=34.765 launches=543
+step 15 pos=15 in=6722 out=315 ms=34.758 launches=543
+step 16 pos=16 in=315 out=15344 ms=34.772 launches=543
+step 17 pos=17 in=15344 out=374 ms=70.915 launches=543
+step 18 pos=18 in=374 out=21718 ms=34.840 launches=543
+step 19 pos=19 in=21718 out=13 ms=71.665 launches=543
+step 20 pos=20 in=13 out=576 ms=34.979 launches=543
+step 21 pos=21 in=576 out=6722 ms=34.966 launches=543
+step 22 pos=22 in=6722 out=315 ms=35.089 launches=543
+step 23 pos=23 in=315 out=17689 ms=35.003 launches=543
+step 24 pos=24 in=17689 out=374 ms=71.709 launches=543
+step 25 pos=25 in=374 out=24081 ms=35.194 launches=543
+step 26 pos=26 in=24081 out=13 ms=60.417 launches=543
+step 27 pos=27 in=13 out=576 ms=35.085 launches=543
+step 28 pos=28 in=576 out=6722 ms=35.097 launches=543
+step 29 pos=29 in=6722 out=315 ms=35.178 launches=543
+step 30 pos=30 in=315 out=24427 ms=35.120 launches=543
+step 31 pos=31 in=24427 out=374 ms=35.160 launches=543
+step 32 pos=32 in=374 out=45826 ms=35.139 launches=543
+step 33 pos=33 in=45826 out=13 ms=68.960 launches=543
+step 34 pos=34 in=13 out=576 ms=35.154 launches=543
+step 35 pos=35 in=576 out=6722 ms=35.146 launches=543
+step 36 pos=36 in=6722 out=315 ms=35.163 launches=543
+step 37 pos=37 in=315 out=33311 ms=35.160 launches=543
+step 38 pos=38 in=33311 out=374 ms=74.013 launches=543
+step 39 pos=39 in=374 out=80701 ms=35.222 launches=543
+step 40 pos=40 in=80701 out=13 ms=75.128 launches=543
+step 41 pos=41 in=13 out=576 ms=35.239 launches=543
+step 42 pos=42 in=576 out=6722 ms=35.318 launches=543
+step 43 pos=43 in=6722 out=315 ms=35.291 launches=543
+step 44 pos=44 in=315 out=32961 ms=35.267 launches=543
+step 45 pos=45 in=32961 out=374 ms=35.418 launches=543
+step 46 pos=46 in=374 out=37169 ms=35.376 launches=543
+step 47 pos=47 in=37169 out=13 ms=69.583 launches=543
+step 48 pos=48 in=13 out=576 ms=35.437 launches=543
+step 49 pos=49 in=576 out=6722 ms=35.397 launches=543
+step 50 pos=50 in=6722 out=315 ms=35.462 launches=543
+step 51 pos=51 in=315 out=279 ms=35.486 launches=543
+step 52 pos=52 in=279 out=25662 ms=35.524 launches=543
+step 53 pos=53 in=25662 out=374 ms=51.369 launches=543
+step 54 pos=54 in=374 out=37741 ms=35.480 launches=543
+step 55 pos=55 in=37741 out=13 ms=35.590 launches=543
+step 56 pos=56 in=13 out=576 ms=35.572 launches=543
+step 57 pos=57 in=576 out=6722 ms=35.561 launches=543
+step 58 pos=58 in=6722 out=315 ms=35.589 launches=543
+step 59 pos=59 in=315 out=34898 ms=35.591 launches=543
+step 60 pos=60 in=34898 out=374 ms=61.733 launches=543
+step 61 pos=61 in=374 out=46287 ms=35.687 launches=543
+step 62 pos=62 in=46287 out=13 ms=35.794 launches=543
+step 63 pos=63 in=13 out=576 ms=35.894 launches=543
+step 64 pos=64 in=576 out=6722 ms=35.917 launches=543
+step 65 pos=65 in=6722 out=315 ms=35.926 launches=543
+step 66 pos=66 in=315 out=29121 ms=35.937 launches=543
+step 67 pos=67 in=29121 out=374 ms=69.959 launches=543
+prompt ids: 785,6722,315,9625,374
+generated ids: 12095,13,576,6722,315,9856,374,19846,13,576,6722,315,15344,374,21718,13,576,6722,315,17689,374,24081,13,576,6722,315,24427,374,45826,13,576,6722,315,33311,374,80701,13,576,6722,315,32961,374,37169,13,576,6722,315,279,25662,374,37741,13,576,6722,315,34898,374,46287,13,576,6722,315,29121,374
+timing: backend=hip prompt_tokens=5 prompt_ms_per_token=55.647 gen_tokens=63 gen_ms_per_token=42.541 gen_tok_per_s=23.507 launches_per_token=543 sync=layer
+-- new kernel lines:
+run.sh: PASS
+RC=0
+DONE

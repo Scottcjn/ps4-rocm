@@ -658,6 +658,38 @@ weight range), 0 new GPU trouble lines in any run. Log: `rocm/softaql/logs/softa
 - **Next.** A real decode path (the other ops, launch overhead), since the mat-vec itself is no longer behind. Stage 3's gate
   (Qwen3-4B tok/s HIP vs Vulkan) is still open.
 
+## 2r. First full HIP decode on the PS4: Qwen3-4B Q4_0 at 23.5 tok/s, token-exact vs CPU (2026-12-01, kernel #4)
+Review by 10 Fable agents + Codex + Grok (2026-12-01), then 5 Fable agents built the fixes; Claude ran everything on
+the console in stages, 0 GPU trouble lines in every stage. Full log: `rocm/softaql/logs/softaql-2026-12-01-stages.log`.
+ROCr = branch integ-1201 (`rocr-6.4.4-softaql.patch`): write-combined memory narrowed to plain data buffers + sfence
+after CPU copies, opt-in watchdog, fix for a real "completion signal −1" race, opt-in fence trimming + GPU timestamps.
+
+- **Own decoder (`tests/qdec/`), unfused, 543 launches/token, waits once per layer:** greedy "The capital of France is"
+  → " Paris. The capital of Germany is Berlin. The capital of Italy is Rome. …" **23.5 tok/s**, prompt 55.6 ms/token.
+  `--check` vs an fp32 CPU reference: 64 tokens, 0 token mismatches, worst per-op error 5.9e-5. 33/33 kernel self-tests.
+  For scale: Vulkan lean 33.7 (30.2 with the perf logger on), stock 26.2–28.6 on the same file.
+- **Mat-vec vs Vulkan on Qwen3-4B Q4_0's real shapes (µs per call; Vulkan = GPU time from the perf logger, HIP = wall
+  time incl. ~7–10 µs launch):** Q 73.1 vs lean 67.5 / stock 82.2; K,V 27.6 vs 22.0 / 26.7; O 87.6 vs 65.9 / 82.0;
+  gate/up 155.5 vs 148.8 / 181.7; down 145.6 vs 142.7 / 178.7. HIP k10 ≈ the lean shader minus launch cost, beats stock;
+  it is **not** ≥15% faster than lean, so a HIP decoder is not a speed win on its own (Grok's bake-off gate).
+  The 4096×14336 reference: stock 399.5, lean 319.0, HIP k10 326.7 µs (5 batches, spread <0.1%).
+- **Launch cost is GPU-side and ~7 µs is the floor.** Batched 7.1–7.4 µs/dispatch, single 13 µs, CPU submit <1 µs.
+  GPU stamps (100 MHz ticks): pre-invalidate 0.9, launch+drain 1.9, end-of-pipe wait 4.5, post-invalidate 0.7 µs.
+  Fence trimming: the no-L2 EOP packet works, but trimming the pre-dispatch L2 invalidate gives **stale kernargs**
+  (gfx7's K-cache fills from L2); with that kept (mask 0x06) all checks pass but the gain is only ~4%, because the
+  end-of-pipe drain itself is the cost. Fewer launches (fusion, batching) is the lever.
+- **Unaligned loads: the cause is the driver.** `tests/align_probe` on kernel #4: ALIGN_MODE=DWORD (192/192 loads and
+  stores match "low 2 bits dropped"). KFD never sets SH_MEM_CONFIG on gfx7 (`update_qpd_cik()` is empty).
+  `kernel/0007-…-unaligned.patch` sets ALIGNMENT_MODE=UNALIGNED by default; kernel #5 built, copied to the boot
+  partition as `bzImage-kfd-v5`, **not booted yet**. Until then every gfx7 build keeps `-unaligned-access-mode` off.
+- **Safety ladder (`tests/safety/`), all PASS plain and write-combined, again with the watchdog at 2 s (never fired):**
+  PM4 ring full (865 submits waited for ring space; all 2000 dispatches correct), GPU-write→GPU-read chains,
+  400k dispatches of signal reuse with 0 negative values. Eviction test not run yet.
+- **Other measured facts:** k10 fixed for N%4 and ragged K, gate tightened to 1e-6 and re-checked after timing;
+  clang 23 issues all 10 k10 loads before math; write-combined bandwidth 151–159 GB/s mean over 6 runs (best 165).
+- **Next.** Boot kernel #5 (needs Scott at the console in case it fails), then decide: fuse the decoder toward
+  ~180 launches/token, or move k10's repacked layout into the Vulkan shader (Grok's pick for raw tok/s).
+
 ## 2m. Q4_0 mat-vec variants: lean dequant gives +13–18%. New micro models (2026-12-01, kernel #4, GTT 5632 MiB)
 
 **Shader variants.** All variants are in `prof/q40x/`: the patch is `q40x-on-rm.patch` on top of the rm-override tree, and the details are in `prof/q40x/README.md`.

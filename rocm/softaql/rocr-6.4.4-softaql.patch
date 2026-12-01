@@ -1,5 +1,5 @@
 diff --git a/libhsakmt/src/fmm.c b/libhsakmt/src/fmm.c
-index b004dce..08ca2bf 100644
+index b004dce..9965c29 100644
 --- a/libhsakmt/src/fmm.c
 +++ b/libhsakmt/src/fmm.c
 @@ -42,6 +42,7 @@
@@ -24,16 +24,56 @@ index b004dce..08ca2bf 100644
  #define INIT_MANAGEABLE_APERTURE(base_value, limit_value) {	\
  	.base = (void *) base_value,				\
  	.limit = (void *) limit_value,				\
-@@ -1599,6 +1607,112 @@ static void *fmm_allocate_va(uint32_t gpu_id, void *address, uint64_t size,
+@@ -1599,6 +1607,174 @@ static void *fmm_allocate_va(uint32_t gpu_id, void *address, uint64_t size,
  	return mem;
  }
  
-+static bool fmm_ps4_uswc_enabled(const gpu_mem_t *gpu)
++static pthread_once_t fmm_ps4_uswc_env_once = PTHREAD_ONCE_INIT;
++static bool fmm_ps4_uswc_env;
++
++static void fmm_ps4_uswc_read_env(void)
 +{
 +	const char *value = getenv("HSAKMT_PS4_USWC");
 +
-+	return value && !strcmp(value, "1") &&
++	fmm_ps4_uswc_env = value && !strcmp(value, "1");
++}
++
++/* HSAKMT_PS4_USWC is read once per process, not on every allocation. */
++static bool fmm_ps4_uswc_enabled(const gpu_mem_t *gpu)
++{
++	pthread_once(&fmm_ps4_uswc_env_once, fmm_ps4_uswc_read_env);
++
++	return fmm_ps4_uswc_env &&
 +		HSA_GET_GFX_VERSION_FULL(gpu->EngineId.ui32) == GFX_VERSION_HAWAII;
++}
++
++/* The USWC path backs an allocation with a plain write-combined GTT BO that
++ * is imported into KFD.  That can only stand in for an ordinary data buffer:
++ * coarse-grained, writable, with no special placement, caching, coherence or
++ * permission request.  Everything else keeps the normal KFD allocation, whose
++ * ioctl flags carry those semantics:
++ *  - AQLQueueMemory needs the double mapping of one set of pages;
++ *  - ExecuteAccess (code objects, queue buffers) needs KFD's EXECUTABLE flag;
++ *  - ReadOnly would become writable through the import;
++ *  - Contiguous, ExtendedCoherent, Uncached and fine-grain (COHERENT)
++ *    requests, including the global HSA_DISABLE_CACHE override, select KFD
++ *    behaviour that an imported BO does not provide.
++ * HostAccess == 0 is not a reason to skip: the buffer is still data and is
++ * mapped PROT_NONE below, exactly like the normal path.
++ */
++static bool fmm_ps4_uswc_eligible(HsaMemFlags mflags)
++{
++	if (mflags.ui32.OnlyAddress || mflags.ui32.NoAddress)
++		return false;
++	if (mflags.ui32.AQLQueueMemory || mflags.ui32.ExecuteAccess ||
++	    mflags.ui32.ReadOnly)
++		return false;
++	if (mflags.ui32.Contiguous || mflags.ui32.ExtendedCoherent ||
++	    mflags.ui32.Uncached || !mflags.ui32.CoarseGrain)
++		return false;
++	if (svm.disable_cache)
++		return false;
++	return true;
 +}
 +
 +static void *fmm_allocate_ps4_uswc(uint32_t gpu_id, int32_t gpu_mem_id,
@@ -57,6 +97,23 @@ index b004dce..08ca2bf 100644
 +		return NULL;
 +	}
 +
++	/* Check that aperture is properly initialized/supported */
++	if (!aperture_is_valid(aperture->base, aperture->limit)) {
++		pr_err("PS4 USWC allocation: aperture for GPU 0x%x is not initialized\n", gpu_id);
++		return NULL;
++	}
++
++	/* The dma-buf is mmapped MAP_FIXED at the GPU VA, and the release path
++	 * only drops that CPU mapping for CPU-accessible apertures.  On any
++	 * other aperture the mapping (and the BO reference it holds) would
++	 * leak, so refuse instead of allocating.
++	 */
++	if (!aperture->is_cpu_accessible) {
++		pr_err("PS4 USWC allocation: aperture for GPU 0x%x is not CPU-accessible; "
++		       "unset HSAKMT_PS4_USWC on this system\n", gpu_id);
++		return NULL;
++	}
++
 +	request.alloc_size = size;
 +	request.phys_alignment = PAGE_SIZE;
 +	request.preferred_heap = AMDGPU_GEM_DOMAIN_GTT;
@@ -75,13 +132,16 @@ index b004dce..08ca2bf 100644
 +	}
 +	dmabuf_fd = (int)fd32;
 +
-+	/* The dma-buf now owns the backing store; drop the temporary BO handle. */
++	/* The dma-buf now owns the backing store; drop the temporary BO handle.
++	 * The handle is not touched again whether or not the free succeeds, so
++	 * no later error path may free it a second time.
++	 */
 +	ret = amdgpu_bo_free(bo);
++	bo = NULL;
 +	if (ret) {
 +		pr_err("PS4 USWC allocation: amdgpu_bo_free failed: %d\n", ret);
 +		goto out_close_fd;
 +	}
-+	bo = NULL;
 +
 +	pthread_mutex_lock(&aperture->fmm_mutex);
 +	mem = aperture_allocate_area_aligned(aperture, address, size, alignment);
@@ -109,7 +169,10 @@ index b004dce..08ca2bf 100644
 +	obj->node_id = gpu_mem[gpu_mem_id].node_id;
 +	pthread_mutex_unlock(&aperture->fmm_mutex);
 +
-+	if (fmm_map_to_cpu(mem, cpu_map_size, true, dmabuf_fd, 0) == MAP_FAILED) {
++	/* GPU-only allocations (HostAccess == 0) are mapped PROT_NONE, as on the
++	 * normal path.
++	 */
++	if (fmm_map_to_cpu(mem, cpu_map_size, mflags.ui32.HostAccess, dmabuf_fd, 0) == MAP_FAILED) {
 +		pr_err("PS4 USWC allocation: fixed CPU dma-buf mmap failed: %s\n", strerror(errno));
 +		__fmm_release(obj, aperture);
 +		mem = NULL;
@@ -125,9 +188,8 @@ index b004dce..08ca2bf 100644
 +	aperture_release_area(aperture, mem, size);
 +	pthread_mutex_unlock(&aperture->fmm_mutex);
 +out_close_fd:
++	/* The BO handle was already dropped before any jump to this label. */
 +	close(dmabuf_fd);
-+	if (bo)
-+		amdgpu_bo_free(bo);
 +	return NULL;
 +out_free_bo:
 +	amdgpu_bo_free(bo);
@@ -137,11 +199,11 @@ index b004dce..08ca2bf 100644
  void *hsakmt_fmm_allocate_device(uint32_t gpu_id, uint32_t node_id, void *address,
  			  uint64_t MemorySizeInBytes, uint64_t alignment, HsaMemFlags mflags)
  {
-@@ -1637,6 +1751,11 @@ void *hsakmt_fmm_allocate_device(uint32_t gpu_id, uint32_t node_id, void *addres
+@@ -1637,6 +1813,11 @@ void *hsakmt_fmm_allocate_device(uint32_t gpu_id, uint32_t node_id, void *addres
  	if(mflags.ui32.NoAddress)
  		aperture = &mem_handle_aperture;
  
-+	if (!mflags.ui32.OnlyAddress && !mflags.ui32.NoAddress &&
++	if (fmm_ps4_uswc_eligible(mflags) &&
 +	    fmm_ps4_uswc_enabled(&gpu_mem[gpu_mem_id]))
 +		return fmm_allocate_ps4_uswc(gpu_id, gpu_mem_id, address, size,
 +					      MemorySizeInBytes, alignment, mflags, aperture);
@@ -149,7 +211,7 @@ index b004dce..08ca2bf 100644
  	if (!mflags.ui32.CoarseGrain || svm.disable_cache)
  		ioc_flags |= KFD_IOC_ALLOC_MEM_FLAGS_COHERENT;
  
-@@ -2130,13 +2249,6 @@ static HSAKMT_STATUS get_process_apertures(
+@@ -2130,13 +2311,6 @@ static HSAKMT_STATUS get_process_apertures(
   * lifetime of the process, even when we close and reopen KFD. There
   * are up to 128 render nodes that we cache in this array.
   */
@@ -164,10 +226,10 @@ index b004dce..08ca2bf 100644
  {
  	char path[128];
 diff --git a/runtime/hsa-runtime/core/inc/amd_aql_queue.h b/runtime/hsa-runtime/core/inc/amd_aql_queue.h
-index ff040a8..13e51dc 100644
+index ff040a8..61b5c75 100644
 --- a/runtime/hsa-runtime/core/inc/amd_aql_queue.h
 +++ b/runtime/hsa-runtime/core/inc/amd_aql_queue.h
-@@ -62,6 +62,11 @@ class AqlQueue : public core::Queue, private core::LocalSignal, public core::Doo
+@@ -62,6 +62,19 @@ class AqlQueue : public core::Queue, private core::LocalSignal, public core::Doo
  
    static __forceinline bool IsType(core::Queue* queue) { return queue->IsType(&rtti_id()); }
  
@@ -175,11 +237,19 @@ index ff040a8..13e51dc 100644
 +  /// accepts PM4 queues but does not consume AQL queues.
 +  static bool SoftModeEnabled();
 +  static uint32_t SoftTimeoutMs();
++  /// HSA_SOFTAQL_WATCHDOG=<ms> (default: unset = off).  Diagnostic only: when
++  /// the PM4 read pointer has not moved for that long while PM4 work is
++  /// pending, log the queue state once and store the doorbell again once.
++  static uint32_t SoftWatchdogMs();
++  /// Called by the loader whenever code or data segments are written or freed
++  /// by the CPU, so that fence-trimmed queues (HSA_SOFTAQL_FENCE_TRIM=1) run
++  /// one full cache invalidate before the next dispatch.
++  static void SoftNoteCodeChange();
 +
    // Acquires/releases queue resources and requests HW schedule/deschedule.
    AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id,
             ScratchInfo& scratch, core::HsaEventCallback callback,
-@@ -261,6 +266,16 @@ class AqlQueue : public core::Queue, private core::LocalSignal, public core::Doo
+@@ -261,6 +274,23 @@ class AqlQueue : public core::Queue, private core::LocalSignal, public core::Doo
    void FreeMainScratchSpace();
    void FreeAltScratchSpace();
  
@@ -192,11 +262,18 @@ index ff040a8..13e51dc 100644
 +  bool SoftWaitSignal(hsa_signal_t signal, uint64_t deadline);
 +  void SoftSubmitRing();
 +  void SoftQueueError(uint32_t exception_code, uint64_t legacy_code, const char* message);
++  // Caller holds soft_translate_mutex_.
++  void SoftWatchdogPoll(const char* where);
++  static void SoftWatchdogRegister(AqlQueue* queue);
++  static void SoftWatchdogUnregister(AqlQueue* queue);
++  static void SoftWatchdogThread();
++  void SoftTsHarvest(uint64_t index);
++  void SoftTsReport();
 +
    /// @brief Halt the queue without destroying it or fencing memory.
    void Suspend();
  
-@@ -314,6 +329,20 @@ class AqlQueue : public core::Queue, private core::LocalSignal, public core::Doo
+@@ -314,6 +344,45 @@ class AqlQueue : public core::Queue, private core::LocalSignal, public core::Doo
    uint32_t pm4_ib_size_b_;
    KernelMutex pm4_ib_mutex_;
  
@@ -212,27 +289,76 @@ index ff040a8..13e51dc 100644
 +  uint32_t soft_timeout_ms_;
 +  bool soft_trace_;
 +  bool soft_failed_;
++  // HSA_SOFTAQL_WATCHDOG state, guarded by soft_translate_mutex_.
++  uint32_t soft_watchdog_ms_;
++  uint32_t soft_wd_rptr_;
++  uint64_t soft_wd_since_ns_;
++  bool soft_wd_armed_;
++  bool soft_wd_fired_;
 +  KernelMutex soft_translate_mutex_;
++
++  // HSA_SOFTAQL_FENCE_TRIM state (all unused when the mask is zero).
++  uint32_t soft_trim_mask_;
++  uint64_t soft_code_epoch_;     // loader epoch at this queue's last full invalidate
++  bool soft_force_full_;         // next dispatch must run the full pre-invalidate
++  bool soft_l2_dirty_;           // a trimmed end-of-pipe left GPU writes in L2
++
++  // HSA_SOFTAQL_TS state (all unused when the mode is zero).
++  struct SoftTsStat {
++    uint64_t count, sum, min, max;
++  };
++  uint32_t soft_ts_mode_;
++  uint64_t* soft_ts_buf_;        // GPU-written clock samples, kSoftTsStamps per slot
++  uint8_t* soft_ts_live_;        // slot holds samples that were not harvested yet
++  uint64_t soft_ts_prev_index_;
++  uint64_t soft_ts_prev_first_;
++  uint64_t soft_ts_prev_last_;
++  uint64_t soft_ts_incomplete_;
++  SoftTsStat soft_ts_stat_[7];
 +
    // Error handler control variable.
    std::atomic<uint32_t> dynamicScratchState, exceptionState;
    enum { ERROR_HANDLER_DONE = 1, ERROR_HANDLER_TERMINATE = 2, ERROR_HANDLER_SCRATCH_RETRY = 4 };
+diff --git a/runtime/hsa-runtime/core/inc/signal.h b/runtime/hsa-runtime/core/inc/signal.h
+index 4647604..aef85bc 100644
+--- a/runtime/hsa-runtime/core/inc/signal.h
++++ b/runtime/hsa-runtime/core/inc/signal.h
+@@ -84,6 +84,14 @@ template <> struct less<hsa_signal_t> {
+ }
+ 
+ namespace rocr {
++namespace AMD {
++/// softaql keeps the value its PM4 translation last scheduled for each in-flight
++/// completion signal.  A CPU store (or the signal's destruction) supersedes
++/// that record.  Defined in amd_aql_queue.cpp; returns at once unless
++/// HSA_SOFTAQL=1.
++void SoftAqlSignalStored(const amd_signal_t* signal);
++}  // namespace AMD
++
+ namespace timer {
+ inline timer::fast_clock::duration GetFastTimeout(uint64_t timeout) {
+   uint64_t hsa_freq = 0;
 diff --git a/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp b/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp
-index 4191470..403818b 100644
+index 4191470..5310bbe 100644
 --- a/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp
 +++ b/runtime/hsa-runtime/core/runtime/amd_aql_queue.cpp
-@@ -56,6 +56,10 @@
+@@ -56,6 +56,15 @@
  
  #include <stdio.h>
  #include <string.h>
 +#include <time.h>
 +
++#include <algorithm>
++#include <chrono>
++#include <atomic>
 +#include <mutex>
++#include <thread>
 +#include <unordered_map>
++#include <vector>
  
  #include "core/inc/runtime.h"
  #include "core/inc/amd_memory_region.h"
-@@ -76,6 +80,177 @@ namespace AMD {
+@@ -76,6 +85,428 @@ namespace AMD {
  
  #define SCRATCH_ALT_RATIO 4
  
@@ -282,11 +408,92 @@ index 4191470..403818b 100644
 +  return n + count;
 +}
 +
++// CP_COHER_CNTL actions (gfx7): TCL1 = bit 22, TC (L2) = bit 23,
++// SH_KCACHE = bit 27, SH_ICACHE = bit 29.
++constexpr uint32_t kSoftCoherL1 = 1u << 22;
++constexpr uint32_t kSoftCoherL2 = 1u << 23;
++constexpr uint32_t kSoftCoherKcache = 1u << 27;
++constexpr uint32_t kSoftCoherIcache = 1u << 29;
++constexpr uint32_t kSoftCoherPre =
++    kSoftCoherL1 | kSoftCoherL2 | kSoftCoherKcache | kSoftCoherIcache;  // 0x28C00000
++constexpr uint32_t kSoftCoherPost = kSoftCoherL1 | kSoftCoherKcache;    // 0x08400000
++
++// RELEASE_MEM dword 1: event_type 0x14, event_index 5 (EOP), cache_policy
++// BYPASS.  The full form adds L2 write-back (bit 15) and L2 invalidate (bit 17).
++constexpr uint32_t kSoftEopL2Writeback = 1u << 15;
++constexpr uint32_t kSoftEopL2Invalidate = 1u << 17;
++constexpr uint32_t kSoftEopPlain = 0x04000514u;
++constexpr uint32_t kSoftEopFull =
++    kSoftEopPlain | kSoftEopL2Writeback | kSoftEopL2Invalidate;  // 0x04028514
++
++// HSA_SOFTAQL_FENCE_TRIM_MASK bits.  The first three are the default set.
++constexpr uint32_t kSoftTrimPreL2 = 0x01;      // pre-ACQUIRE_MEM: no L2 invalidate
++constexpr uint32_t kSoftTrimPreIcache = 0x02;  // pre-ACQUIRE_MEM: no I-cache invalidate
++constexpr uint32_t kSoftTrimEopL2 = 0x04;      // in-IB EOP: no L2 write-back/invalidate
++constexpr uint32_t kSoftTrimPreAll = 0x08;     // experiment: no pre-ACQUIRE_MEM at all
++constexpr uint32_t kSoftTrimPost = 0x10;       // experiment: no post-ACQUIRE_MEM
++constexpr uint32_t kSoftTrimDefault = kSoftTrimPreL2 | kSoftTrimPreIcache | kSoftTrimEopL2;
++constexpr uint32_t kSoftTrimAll = 0x1F;
++
++// GPU clock samples per dispatch for HSA_SOFTAQL_TS.
++constexpr uint32_t kSoftTsStamps = 5;
++
++// Cache actions for one translated dispatch.  A coher value of zero means
++// that ACQUIRE_MEM packet is left out.
++struct SoftFencePlan {
++  uint32_t pre_coher;
++  uint32_t eop_event;
++  uint32_t post_coher;
++  bool acquire_full;
++  bool release_full;
++};
++
++// Pure: decides the cache actions from the AQL header.  With trim_mask == 0
++// the result is always the original softaql sequence.  NONE scope is treated
++// like AGENT scope.  A completion signal or `force_full` (first dispatch,
++// loader activity, a preceding system-scope barrier or vendor packet) keeps
++// the full sequence on the side it affects.
++SoftFencePlan SoftPlanFence(uint32_t trim_mask, uint16_t header, bool has_signal,
++                            bool force_full) {
++  const uint32_t acquire = (header >> HSA_PACKET_HEADER_SCACQUIRE_FENCE_SCOPE) &
++                           ((1u << HSA_PACKET_HEADER_WIDTH_SCACQUIRE_FENCE_SCOPE) - 1u);
++  const uint32_t release = (header >> HSA_PACKET_HEADER_SCRELEASE_FENCE_SCOPE) &
++                           ((1u << HSA_PACKET_HEADER_WIDTH_SCRELEASE_FENCE_SCOPE) - 1u);
++  SoftFencePlan plan = {kSoftCoherPre, kSoftEopFull, kSoftCoherPost, true, true};
++  if (trim_mask == 0) return plan;
++  plan.acquire_full = acquire == HSA_FENCE_SCOPE_SYSTEM || has_signal || force_full;
++  plan.release_full = release == HSA_FENCE_SCOPE_SYSTEM || has_signal;
++  if (!plan.acquire_full) {
++    if (trim_mask & kSoftTrimPreL2) plan.pre_coher &= ~kSoftCoherL2;
++    if (trim_mask & kSoftTrimPreIcache) plan.pre_coher &= ~kSoftCoherIcache;
++    if (trim_mask & kSoftTrimPreAll) plan.pre_coher = 0;
++  }
++  if (!plan.release_full && (trim_mask & kSoftTrimEopL2)) plan.eop_event = kSoftEopPlain;
++  // The L1 and K-cache are dropped once per dispatch at least: the post
++  // invalidate may only go when the next dispatch keeps its pre invalidate.
++  if (!plan.acquire_full && !plan.release_full && (trim_mask & kSoftTrimPost) &&
++      !(trim_mask & kSoftTrimPreAll))
++    plan.post_coher = 0;
++  return plan;
++}
++
++uint32_t SoftReleaseMemEvent(uint32_t* out, uint32_t n, uint32_t event, uint64_t address,
++                             uint64_t data, uint32_t int_sel, uint32_t data_sel) {
++  out[n++] = SoftPm4Header(0x49, 7);
++  out[n++] = event;
++  out[n++] = (int_sel << 24) | (data_sel << 29);
++  out[n++] = uint32_t(address) & ~3u;
++  out[n++] = uint32_t(address >> 32);
++  out[n++] = uint32_t(data);
++  out[n++] = uint32_t(data >> 32);
++  return n;
++}
++
 +uint32_t SoftReleaseMem(uint32_t* out, uint32_t n, uint64_t address, uint64_t data,
 +                        uint32_t int_sel, uint32_t data_sel) {
 +  out[n++] = SoftPm4Header(0x49, 7);
 +  // RELEASE_MEM event_index 5 is the compute EOP form verified by pm4bridge.
-+  out[n++] = 0x04028514u;
++  out[n++] = kSoftEopFull;
 +  out[n++] = (int_sel << 24) | (data_sel << 29);
 +  out[n++] = uint32_t(address) & ~3u;
 +  out[n++] = uint32_t(address >> 32);
@@ -329,6 +536,46 @@ index 4191470..403818b 100644
 +    return value != nullptr && strcmp(value, "1") == 0;
 +  }();
 +  return enabled;
++}
++
++// HSA_SOFTAQL_FENCE_TRIM=1 honours the AQL fence scopes (see SoftPlanFence).
++// HSA_SOFTAQL_FENCE_TRIM_MASK selects individual trims for bisection.
++uint32_t SoftFenceTrimMask() {
++  static const uint32_t mask = []() {
++    const char* value = getenv("HSA_SOFTAQL_FENCE_TRIM");
++    if (value == nullptr || strcmp(value, "1") != 0) return 0u;
++    uint32_t parsed = kSoftTrimDefault;
++    const char* bits = getenv("HSA_SOFTAQL_FENCE_TRIM_MASK");
++    if (bits != nullptr && *bits != '\0') {
++      char* end = nullptr;
++      unsigned long v = strtoul(bits, &end, 0);
++      if (end != bits && *end == '\0') parsed = uint32_t(v) & kSoftTrimAll;
++    }
++    // Never drop both the pre and the post L1/K-cache invalidate.
++    if (parsed & kSoftTrimPreAll) parsed &= ~kSoftTrimPost;
++    fprintf(stderr, "softaql: fence trim active (mask 0x%02x)\n", parsed);
++    return parsed;
++  }();
++  return mask;
++}
++
++// HSA_SOFTAQL_TS=1 samples the GPU clock five times per dispatch with plain
++// end-of-pipe events; =2 uses the cache-flushing event form proven by
++// pm4bridge (safer encoding, but it perturbs what is being measured).
++uint32_t SoftTsMode() {
++  static const uint32_t mode = []() {
++    const char* value = getenv("HSA_SOFTAQL_TS");
++    if (value == nullptr) return 0u;
++    if (strcmp(value, "1") == 0) return 1u;
++    if (strcmp(value, "2") == 0) return 2u;
++    return 0u;
++  }();
++  return mode;
++}
++
++std::atomic<uint64_t>& SoftCodeEpoch() {
++  static std::atomic<uint64_t> epoch(1);
++  return epoch;
 +}
 +
 +bool SoftMultidimEnabled() {
@@ -384,7 +631,33 @@ index 4191470..403818b 100644
 +  return *signals;
 +}
 +
++// HSA_SOFTAQL_WATCHDOG registry.  Leaked for the same reason as the table above;
++// the watchdog thread is detached and may outlive static destructors.
++std::mutex& SoftWatchdogMutex() {
++  static std::mutex* mutex = new std::mutex;
++  return *mutex;
++}
++
++std::vector<AqlQueue*>& SoftWatchdogQueues() {
++  static auto* queues = new std::vector<AqlQueue*>;
++  return *queues;
++}
++
 +}  // namespace
++
++// A completion is two ring steps: the signal write, then the read_dispatch_id
++// write that retires the packet.  Between them the application can already see
++// the signal at its final value, store a fresh count and submit the next
++// dispatch on it.  SoftAppendCompletion() would then still find the unretired
++// record and schedule "previous written value - 1" (0 - 1 = -1) instead of
++// "fresh count - 1".  Dropping the record on a CPU store makes that next
++// dispatch read the stored value.  Two dispatches sharing one counted signal
++// (store N once, submit N) are unaffected: there is no store between them.
++void SoftAqlSignalStored(const amd_signal_t* signal) {
++  if (!AqlQueue::SoftModeEnabled()) return;
++  std::lock_guard<std::mutex> lock(SoftInflightMutex());
++  SoftInflightSignals().erase(uint64_t(uintptr_t(signal)));
++}
 +
 +bool AqlQueue::SoftModeEnabled() {
 +  static const bool enabled = []() {
@@ -392,6 +665,10 @@ index 4191470..403818b 100644
 +    return value != nullptr && strcmp(value, "1") == 0;
 +  }();
 +  return enabled;
++}
++
++void AqlQueue::SoftNoteCodeChange() {
++  SoftCodeEpoch().fetch_add(1, std::memory_order_release);
 +}
 +
 +uint32_t AqlQueue::SoftTimeoutMs() {
@@ -407,10 +684,110 @@ index 4191470..403818b 100644
 +  return timeout;
 +}
 +
++uint32_t AqlQueue::SoftWatchdogMs() {
++  static const uint32_t watchdog = []() {
++    const char* value = getenv("HSA_SOFTAQL_WATCHDOG");
++    if (value == nullptr || *value == '\0') return 0u;
++    char* end = nullptr;
++    unsigned long parsed = strtoul(value, &end, 0);
++    return (end != value && *end == '\0' && parsed > 0 && parsed <= UINT32_MAX)
++               ? uint32_t(parsed)
++               : 0u;
++  }();
++  return watchdog;
++}
++
++void AqlQueue::SoftWatchdogRegister(AqlQueue* queue) {
++  std::lock_guard<std::mutex> lock(SoftWatchdogMutex());
++  SoftWatchdogQueues().push_back(queue);
++  static std::once_flag started;
++  std::call_once(started, []() {
++    fprintf(stderr, "softaql: watchdog enabled (%u ms, log + one doorbell re-store per stall)\n",
++            SoftWatchdogMs());
++    std::thread(SoftWatchdogThread).detach();
++  });
++}
++
++void AqlQueue::SoftWatchdogUnregister(AqlQueue* queue) {
++  // Blocks while the watchdog thread is inspecting queues, so it never sees a
++  // queue which is being destroyed.
++  std::lock_guard<std::mutex> lock(SoftWatchdogMutex());
++  auto& queues = SoftWatchdogQueues();
++  queues.erase(std::remove(queues.begin(), queues.end(), queue), queues.end());
++}
++
++// Covers the case in which no thread is inside the translator: the application
++// is waiting on a completion signal and nothing else would look at the queue.
++// Threads which wait inside the translator hold soft_translate_mutex_ and poll
++// for themselves, so a failed Try() is simply skipped.
++void AqlQueue::SoftWatchdogThread() {
++  const uint32_t period_ms = std::min(std::max(SoftWatchdogMs() / 4u, 1u), 100u);
++  for (;;) {
++    std::this_thread::sleep_for(std::chrono::milliseconds(period_ms));
++    std::lock_guard<std::mutex> lock(SoftWatchdogMutex());
++    for (AqlQueue* queue : SoftWatchdogQueues()) {
++      if (!queue->soft_translate_mutex_.Try()) continue;
++      // Inactivate() clears active_ before it destroys the KFD queue, after
++      // which the read/write/doorbell pointers are no longer valid.
++      if (queue->active_.load(std::memory_order_relaxed))
++        queue->SoftWatchdogPoll("no translator active");
++      queue->soft_translate_mutex_.Release();
++    }
++  }
++}
++
++// Reports a PM4 queue whose read pointer has stopped while packets are pending,
++// and stores the (unchanged) write pointer and doorbell once more in case the
++// previous doorbell was lost, for example across an eviction/restore.  It never
++// resets, rewinds or fails the queue; the existing deadlines still do that.
++// One report and one re-store per stall: it re-arms only after the read pointer
++// moves again or the ring drains.  A kernel which legitimately runs longer than
++// the watchdog period is reported too, so set the period above the longest one.
++void AqlQueue::SoftWatchdogPoll(const char* where) {
++  if (soft_watchdog_ms_ == 0) return;
++  if (soft_failed_ || suspended_ || soft_pm4_rsrc_.Queue_read_ptr == nullptr ||
++      soft_pm4_rsrc_.Queue_write_ptr == nullptr || soft_pm4_rsrc_.Queue_DoorBell == nullptr) {
++    soft_wd_armed_ = false;
++    return;
++  }
++  const uint32_t rptr = __atomic_load_n(
++      reinterpret_cast<volatile uint32_t*>(soft_pm4_rsrc_.Queue_read_ptr), __ATOMIC_ACQUIRE);
++  // Every SoftPlaceRing() is followed by SoftSubmitRing() under the same lock,
++  // so this is also the value last stored to the doorbell.
++  const uint32_t wptr = soft_pm4_wptr_;
++  if (rptr == wptr) {
++    soft_wd_armed_ = false;
++    return;
++  }
++  const uint64_t now = SoftNowNs();
++  if (!soft_wd_armed_ || rptr != soft_wd_rptr_) {
++    soft_wd_armed_ = true;
++    soft_wd_fired_ = false;
++    soft_wd_rptr_ = rptr;
++    soft_wd_since_ns_ = now;
++    return;
++  }
++  if (soft_wd_fired_ || now - soft_wd_since_ns_ < uint64_t(soft_watchdog_ms_) * 1000000ull) return;
++  soft_wd_fired_ = true;
++  const uint64_t read_id = LoadReadIndexAcquire();
++  const uint64_t write_id = LoadWriteIndexAcquire();
++  fprintf(stderr,
++          "softaql: watchdog: queue %llu PM4 read pointer has not moved for %llu ms with work "
++          "pending (%s): pm4_rptr=%u pm4_wptr=%u read_dispatch_id=%llu translated=%llu "
++          "write_dispatch_id=%llu pending=%llu untranslated=%llu; storing the doorbell again "
++          "once\n",
++          (unsigned long long)queue_id_,
++          (unsigned long long)((now - soft_wd_since_ns_) / 1000000ull), where, rptr, wptr,
++          (unsigned long long)read_id, (unsigned long long)soft_translated_id_,
++          (unsigned long long)write_id, (unsigned long long)(soft_translated_id_ - read_id),
++          (unsigned long long)(write_id - soft_translated_id_));
++  SoftSubmitRing();
++}
++
  AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, ScratchInfo& scratch,
                     core::HsaEventCallback callback, void* err_data, bool is_kv)
      : Queue(agent->node_id(), agent->isMES() ? (MemoryRegion::AllocateGTTAccess | MemoryRegion::AllocateNonPaged) : 0),
-@@ -92,6 +267,15 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -92,6 +523,32 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
        is_kv_queue_(is_kv),
        pm4_ib_buf_(nullptr),
        pm4_ib_size_b_(0x1000),
@@ -423,10 +800,27 @@ index 4191470..403818b 100644
 +      soft_timeout_ms_(SoftTimeoutMs()),
 +      soft_trace_(false),
 +      soft_failed_(false),
++      soft_watchdog_ms_(0),
++      soft_wd_rptr_(0),
++      soft_wd_since_ns_(0),
++      soft_wd_armed_(false),
++      soft_wd_fired_(false),
++      soft_trim_mask_(0),
++      soft_code_epoch_(0),
++      soft_force_full_(true),
++      soft_l2_dirty_(false),
++      soft_ts_mode_(0),
++      soft_ts_buf_(nullptr),
++      soft_ts_live_(nullptr),
++      soft_ts_prev_index_(~0ull),
++      soft_ts_prev_first_(0),
++      soft_ts_prev_last_(0),
++      soft_ts_incomplete_(0),
++      soft_ts_stat_{},
        dynamicScratchState(0),
        exceptionState(0),
        suspended_(false),
-@@ -111,6 +295,15 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -111,6 +568,17 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
  
    // Identify doorbell semantics for this agent.
    doorbell_type_ = agent->properties().Capability.ui32.DoorbellType;
@@ -434,6 +828,8 @@ index 4191470..403818b 100644
 +    doorbell_type_ = 3;
 +    const char* trace = getenv("HSA_SOFTAQL_TRACE");
 +    soft_trace_ = trace != nullptr && strcmp(trace, "1") == 0;
++    soft_trim_mask_ = SoftFenceTrimMask();
++    soft_ts_mode_ = SoftTsMode();
 +    static std::once_flag banner;
 +    std::call_once(banner, [&]() {
 +      fprintf(stderr, "softaql: active (PM4 translation, timeout %u ms)\n", soft_timeout_ms_);
@@ -442,7 +838,7 @@ index 4191470..403818b 100644
  
    // Queue size is a function of several restrictions.
    const uint32_t min_pkts = ComputeRingBufferMinPkts();
-@@ -120,6 +313,9 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -120,6 +588,9 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
    uint32_t queue_size_pkts = uint32_t(req_size_pkts);
    queue_size_pkts = Min(queue_size_pkts, max_pkts);
    queue_size_pkts = Max(queue_size_pkts, min_pkts);
@@ -452,7 +848,7 @@ index 4191470..403818b 100644
  
    uint32_t queue_size_bytes = queue_size_pkts * sizeof(core::AqlPacket);
    if ((queue_size_bytes & (queue_size_bytes - 1)) != 0)
-@@ -142,6 +338,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -142,6 +613,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
  
    // Initialize and map a HW AQL queue.
    HsaQueueResource queue_rsrc = {0};
@@ -460,11 +856,13 @@ index 4191470..403818b 100644
    queue_rsrc.Queue_read_ptr_aql = (uint64_t*)&amd_queue_.read_dispatch_id;
  
    if (doorbell_type_ == 2) {
-@@ -282,11 +479,38 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -282,11 +754,50 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
    // is a KFD queue. The debugger may access the aperture addresses, queue
    // scratch base, and queue type.
  
 +  MAKE_NAMED_SCOPE_GUARD(SoftAllocGuard, [&]() {
++    if (soft_ts_buf_ != nullptr) agent_->system_deallocator()(soft_ts_buf_);
++    delete[] soft_ts_live_;
 +    if (soft_ib_pool_ != nullptr) agent_->system_deallocator()(soft_ib_pool_);
 +    if (soft_pm4_ring_ != nullptr) agent_->system_deallocator()(soft_pm4_ring_);
 +  });
@@ -479,6 +877,16 @@ index 4191470..403818b 100644
 +                               "softaql PM4 ring allocation failed.\n");
 +    memset(soft_pm4_ring_, 0, soft_pm4_ring_bytes_);
 +    memset(soft_ib_pool_, 0, soft_ib_pool_bytes_);
++    if (soft_ts_mode_ != 0) {
++      const size_t ts_bytes = size_t(queue_size_pkts) * kSoftTsStamps * sizeof(uint64_t);
++      soft_ts_buf_ =
++          reinterpret_cast<uint64_t*>(agent_->system_allocator()(ts_bytes, 0x1000, 0));
++      soft_ts_live_ = new (std::nothrow) uint8_t[queue_size_pkts]();
++      if (soft_ts_buf_ == nullptr || soft_ts_live_ == nullptr)
++        throw AMD::hsa_exception(HSA_STATUS_ERROR_OUT_OF_RESOURCES,
++                                 "softaql timestamp buffer allocation failed.\n");
++      memset(soft_ts_buf_, 0, ts_bytes);
++    }
 +  }
 +
    HSAKMT_STATUS kmt_status;
@@ -501,7 +909,7 @@ index 4191470..403818b 100644
    } else {
      kmt_status = hsaKmtCreateQueueExt(node_id, HSA_QUEUE_COMPUTE_AQL, 100, priority_, 0, ring_buf_,
                                     ring_buf_alloc_bytes_, NULL, &queue_rsrc);
-@@ -295,13 +519,14 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -295,13 +806,14 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
      throw AMD::hsa_exception(HSA_STATUS_ERROR_OUT_OF_RESOURCES,
                               "Queue create failed at hsaKmtCreateQueue\n");
    // Complete populating the doorbell signal structure.
@@ -518,7 +926,7 @@ index 4191470..403818b 100644
    MAKE_NAMED_SCOPE_GUARD(QueueGuard, [&]() { hsaKmtDestroyQueue(queue_id_); });
  
    amd_queue_.scratch_max_use_index = UINT64_MAX;
-@@ -353,6 +578,7 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
+@@ -353,13 +865,22 @@ AqlQueue::AqlQueue(GpuAgent* agent, size_t req_size_pkts, HSAuint32 node_id, Scr
    setPcieOrdering(agent->is_xgmi_cpu_gpu());
  
    PM4IBGuard.Dismiss();
@@ -526,7 +934,22 @@ index 4191470..403818b 100644
    RingGuard.Dismiss();
    QueueGuard.Dismiss();
    EventGuard.Dismiss();
-@@ -399,6 +625,20 @@ AqlQueue::~AqlQueue() {
+   SignalGuard.Dismiss();
++
++  // Last, so a constructor failure never leaves a dangling registration.
++  if (doorbell_type_ == 3 && SoftWatchdogMs() != 0) {
++    soft_watchdog_ms_ = SoftWatchdogMs();
++    SoftWatchdogRegister(this);
++  }
+ }
+ 
+ AqlQueue::~AqlQueue() {
++  if (soft_watchdog_ms_ != 0) SoftWatchdogUnregister(this);
++
+   // Remove error handler synchronously.
+   // Sequences error handler callbacks with queue destroy.
+   dynamicScratchState |= ERROR_HANDLER_TERMINATE;
+@@ -399,6 +920,25 @@ AqlQueue::~AqlQueue() {
      }
    }
    agent_->system_deallocator()(pm4_ib_buf_);
@@ -541,13 +964,18 @@ index 4191470..403818b 100644
 +          ++it;
 +      }
 +    }
++    if (soft_ts_buf_ != nullptr) {
++      SoftTsReport();
++      agent_->system_deallocator()(soft_ts_buf_);
++      delete[] soft_ts_live_;
++    }
 +    agent_->system_deallocator()(soft_ib_pool_);
 +    agent_->system_deallocator()(soft_pm4_ring_);
 +  }
  }
  
  void AqlQueue::Destroy() {
-@@ -472,6 +712,353 @@ uint64_t AqlQueue::AddWriteIndexRelease(uint64_t value) {
+@@ -472,6 +1012,491 @@ uint64_t AqlQueue::AddWriteIndexRelease(uint64_t value) {
                       std::memory_order_release);
  }
  
@@ -563,6 +991,69 @@ index 4191470..403818b 100644
 +  }
 +}
 +
++// Folds the GPU clock samples of dispatch `index` into the queue statistics.
++// Only called for a packet the GPU has retired (its slot is being reused, or
++// the queue was drained), under soft_translate_mutex_ or from the destructor.
++void AqlQueue::SoftTsHarvest(uint64_t index) {
++  const uint32_t slot = uint32_t(index & (amd_queue_.hsa_queue.size - 1));
++  if (!soft_ts_live_[slot]) return;
++  soft_ts_live_[slot] = 0;
++  uint64_t t[kSoftTsStamps];
++  for (uint32_t i = 0; i < kSoftTsStamps; ++i)
++    t[i] = __atomic_load_n(&soft_ts_buf_[size_t(slot) * kSoftTsStamps + i], __ATOMIC_ACQUIRE);
++  for (uint32_t i = 0; i < kSoftTsStamps; ++i) {
++    if (t[i] == 0 || (i != 0 && t[i] < t[i - 1])) {
++      ++soft_ts_incomplete_;
++      soft_ts_prev_index_ = ~0ull;
++      return;
++    }
++  }
++  auto add = [&](uint32_t which, uint64_t ticks) {
++    SoftTsStat& s = soft_ts_stat_[which];
++    if (s.count == 0 || ticks < s.min) s.min = ticks;
++    if (ticks > s.max) s.max = ticks;
++    s.sum += ticks;
++    ++s.count;
++  };
++  add(0, t[1] - t[0]);  // pre ACQUIRE_MEM
++  add(1, t[2] - t[1]);  // SET_SH_REG + DISPATCH_DIRECT + waves drained
++  add(2, t[3] - t[2]);  // fence RELEASE_MEM (cache actions) + WAIT_REG_MEM
++  add(3, t[4] - t[3]);  // post ACQUIRE_MEM
++  add(4, t[4] - t[0]);  // whole indirect buffer
++  if (soft_ts_prev_index_ + 1 == index && t[0] >= soft_ts_prev_last_) {
++    add(5, t[0] - soft_ts_prev_last_);   // ring packets + next IB fetch
++    add(6, t[0] - soft_ts_prev_first_);  // dispatch-to-dispatch period
++  }
++  soft_ts_prev_index_ = index;
++  soft_ts_prev_first_ = t[0];
++  soft_ts_prev_last_ = t[4];
++  if (soft_trace_)
++    fprintf(stderr, "softaql-ts: packet=%llu ticks %llu %llu %llu %llu %llu\n",
++            (unsigned long long)index, (unsigned long long)t[0], (unsigned long long)t[1],
++            (unsigned long long)t[2], (unsigned long long)t[3], (unsigned long long)t[4]);
++}
++
++void AqlQueue::SoftTsReport() {
++  const uint64_t size = amd_queue_.hsa_queue.size;
++  const uint64_t retired = LoadReadIndexAcquire();
++  const uint64_t end = retired < soft_translated_id_ ? retired : soft_translated_id_;
++  for (uint64_t index = end > size ? end - size : 0; index < end; ++index) SoftTsHarvest(index);
++  if (soft_ts_stat_[4].count == 0 && soft_ts_incomplete_ == 0) return;
++  static const char* const names[7] = {"pre_acquire", "launch_drain", "eop_wait", "post_acquire",
++                                       "ib_total",    "ring_gap",     "period"};
++  fprintf(stderr, "softaql-ts: queue=%u mode=%u trim=0x%02x dispatches=%llu incomplete=%llu "
++                  "(GPU clock ticks)\n",
++          unsigned(queue_id_), soft_ts_mode_, soft_trim_mask_,
++          (unsigned long long)soft_ts_stat_[4].count, (unsigned long long)soft_ts_incomplete_);
++  for (uint32_t i = 0; i < 7; ++i) {
++    const SoftTsStat& s = soft_ts_stat_[i];
++    if (s.count == 0) continue;
++    fprintf(stderr, "softaql-ts:   %-12s n=%llu avg=%.1f min=%llu max=%llu\n", names[i],
++            (unsigned long long)s.count, double(s.sum) / double(s.count),
++            (unsigned long long)s.min, (unsigned long long)s.max);
++  }
++}
++
 +bool AqlQueue::SoftWaitSignal(hsa_signal_t signal, uint64_t deadline) {
 +  if (signal.handle == 0) return true;
 +  amd_signal_t* value = reinterpret_cast<amd_signal_t*>(signal.handle);
@@ -571,6 +1062,7 @@ index 4191470..403818b 100644
 +      SoftQueueError(20, 32, "timed out waiting for a barrier dependency");
 +      return false;
 +    }
++    SoftWatchdogPoll("barrier dependency wait");
 +    os::YieldThread();
 +  }
 +  return true;
@@ -589,6 +1081,7 @@ index 4191470..403818b 100644
 +      SoftQueueError(20, 32, "timed out waiting for PM4 ring space");
 +      return false;
 +    }
++    SoftWatchdogPoll("PM4 ring-full wait");
 +    os::YieldThread();
 +  }
 +
@@ -647,6 +1140,7 @@ index 4191470..403818b 100644
 +        SoftQueueError(20, 32, "completion signal is still in flight on another queue");
 +        return false;
 +      }
++      SoftWatchdogPoll("cross-queue signal wait");
 +      os::YieldThread();
 +    }
 +
@@ -777,7 +1271,39 @@ index 4191470..403818b 100644
 +  const uint64_t ib_address = uint64_t(uintptr_t(ib));
 +  uint32_t n = 0;
 +  uint32_t values[16] = {};
-+  n = SoftAcquireMem(ib, n, 0x28C00000u);
++
++  // Fence-scope trimming (opt-in).  Loader activity since this queue's last
++  // full invalidate, like the first dispatch, forces the full pre-invalidate.
++  bool force_full = soft_force_full_;
++  uint64_t code_epoch = soft_code_epoch_;
++  if (soft_trim_mask_ != 0) {
++    code_epoch = SoftCodeEpoch().load(std::memory_order_acquire);
++    force_full = force_full || code_epoch != soft_code_epoch_;
++  }
++  const SoftFencePlan plan = SoftPlanFence(soft_trim_mask_, packet.header,
++                                           packet.completion_signal.handle != 0, force_full);
++  if (plan.acquire_full) {
++    soft_code_epoch_ = code_epoch;
++    soft_force_full_ = false;
++  }
++
++  // GPU clock samples (opt-in): five end-of-pipe timestamps per dispatch.
++  uint64_t* stamps = nullptr;
++  if (soft_ts_buf_ != nullptr) {
++    if (index >= amd_queue_.hsa_queue.size) SoftTsHarvest(index - amd_queue_.hsa_queue.size);
++    stamps = soft_ts_buf_ + size_t(slot) * kSoftTsStamps;
++    for (uint32_t i = 0; i < kSoftTsStamps; ++i) __atomic_store_n(&stamps[i], 0, __ATOMIC_RELEASE);
++    soft_ts_live_[slot] = 1;
++  }
++  const uint32_t stamp_event = soft_ts_mode_ == 2 ? kSoftEopFull : kSoftEopPlain;
++  auto stamp = [&](uint32_t which) {
++    if (stamps != nullptr)
++      n = SoftReleaseMemEvent(ib, n, stamp_event, uint64_t(uintptr_t(&stamps[which])), 0, 3, 3);
++  };
++
++  stamp(0);
++  if (plan.pre_coher != 0) n = SoftAcquireMem(ib, n, plan.pre_coher);
++  stamp(1);
 +  values[0] = values[1] = values[2] = 0;
 +  values[3] = wg_x;
 +  values[4] = wg_y;
@@ -802,17 +1328,23 @@ index 4191470..403818b 100644
 +  ib[n++] = packet.grid_size_y / wg_y;
 +  ib[n++] = packet.grid_size_z / wg_z;
 +  ib[n++] = 1;
++  stamp(2);
 +  ib[n++] = SoftPm4Header(0x10, 2);
 +  const uint32_t nop_index = n;
 +  ib[n++] = 0;
 +  const uint64_t nop_address = ib_address + uint64_t(nop_index) * sizeof(uint32_t);
-+  n = SoftReleaseMem(ib, n, nop_address, 0xDEADBEEFu, 3, 1);
++  // The drain (end-of-pipe write + WAIT_REG_MEM) is kept for every dispatch,
++  // with or without the barrier bit: only its L2 actions follow the scope.
++  n = SoftReleaseMemEvent(ib, n, plan.eop_event, nop_address, 0xDEADBEEFu, 3, 1);
 +  n = SoftWaitMem(ib, n, nop_address, 0xDEADBEEFu);
-+  n = SoftAcquireMem(ib, n, 0x08400000u);
++  stamp(3);
++  if (plan.post_coher != 0) n = SoftAcquireMem(ib, n, plan.post_coher);
++  stamp(4);
 +  if (n > kSoftIbDwords) {
 +    SoftQueueError(20, 32, "translated dispatch exceeds its PM4 IB slot");
 +    return false;
 +  }
++  soft_l2_dirty_ = plan.eop_event != kSoftEopFull;
 +
 +  ring_dwords = SoftIndirect(ring, ring_dwords, ib_address, n);
 +  if (soft_trace_) {
@@ -821,6 +1353,10 @@ index 4191470..403818b 100644
 +            (unsigned long long)index, packet.grid_size_x, packet.grid_size_y,
 +            packet.grid_size_z, wg_x, wg_y, wg_z,
 +            (unsigned long long)packet.kernel_object);
++    if (soft_trim_mask_ != 0)
++      fprintf(stderr, "softaql: packet=%llu fence header=0x%04x pre=0x%08x eop=0x%08x post=0x%08x\n",
++              (unsigned long long)index, packet.header, plan.pre_coher, plan.eop_event,
++              plan.post_coher);
 +  }
 +  return SoftAppendCompletion(index, packet.completion_signal, ring, ring_dwords, deadline);
 +}
@@ -883,6 +1419,36 @@ index 4191470..403818b 100644
 +    return false;
 +  }
 +
++  if (soft_trim_mask_ != 0) {
++    const uint16_t header = packet.packet.header;
++    const uint32_t acquire = (header >> HSA_PACKET_HEADER_SCACQUIRE_FENCE_SCOPE) & 3u;
++    const uint32_t release = (header >> HSA_PACKET_HEADER_SCRELEASE_FENCE_SCOPE) & 3u;
++    if (type != HSA_PACKET_TYPE_KERNEL_DISPATCH) {
++      // A system-scope acquire on a barrier, and any vendor PM4 buffer, makes
++      // the next dispatch run the full pre-invalidate.
++      if (acquire == HSA_FENCE_SCOPE_SYSTEM || type == HSA_PACKET_TYPE_VENDOR_SPECIFIC)
++        soft_force_full_ = true;
++      // A system-scope release with no completion signal still owes the CPU
++      // the L2 write-back that trimmed dispatches skipped.  The packet's own
++      // (otherwise unused) IB slot takes the end-of-pipe data write.
++      if (release == HSA_FENCE_SCOPE_SYSTEM && completion.handle == 0 && soft_l2_dirty_) {
++        const uint32_t slot = uint32_t(index & (amd_queue_.hsa_queue.size - 1));
++        const uint64_t scratch =
++            uint64_t(uintptr_t(soft_ib_pool_)) + uint64_t(slot) * kSoftIbBytes;
++        uint32_t flush[7];
++        SoftReleaseMem(flush, 0, scratch, 0xDEADBEEFu, 3, 1);
++        // Keep retirement (the trailing WRITE_DATA packets) last.
++        uint32_t tail = type == HSA_PACKET_TYPE_VENDOR_SPECIFIC ? 4 : 0;
++        memmove(ring + tail + 7, ring + tail, (n - tail) * sizeof(uint32_t));
++        memcpy(ring + tail, flush, sizeof(flush));
++        n += 7;
++        soft_l2_dirty_ = false;
++      }
++    }
++    // Every completion-signal write is a full end-of-pipe RELEASE_MEM.
++    if (completion.handle != 0) soft_l2_dirty_ = false;
++  }
++
 +  if (!SoftPlaceRing(ring, n, deadline)) {
 +    if (completion.handle != 0) {
 +      std::lock_guard<std::mutex> lock(SoftInflightMutex());
@@ -901,7 +1467,7 @@ index 4191470..403818b 100644
  void AqlQueue::StoreRelaxed(hsa_signal_value_t value) {
    if (doorbell_type_ == 2) {
      // Hardware doorbell supports AQL semantics.
-@@ -479,6 +1066,25 @@ void AqlQueue::StoreRelaxed(hsa_signal_value_t value) {
+@@ -479,6 +1504,25 @@ void AqlQueue::StoreRelaxed(hsa_signal_value_t value) {
      return;
    }
  
@@ -927,7 +1493,7 @@ index 4191470..403818b 100644
    // Acquire spinlock protecting the legacy doorbell.
    while (atomic::Cas(&amd_queue_.legacy_doorbell_lock, 1U, 0U,
                       std::memory_order_acquire) != 0) {
-@@ -821,6 +1427,14 @@ int AqlQueue::CreateRingBufferFD(const char* ring_buf_shm_path,
+@@ -821,6 +1865,14 @@ int AqlQueue::CreateRingBufferFD(const char* ring_buf_shm_path,
  }
  
  void AqlQueue::Suspend() {
@@ -942,7 +1508,7 @@ index 4191470..403818b 100644
    suspended_ = true;
    auto err = hsaKmtUpdateQueue(queue_id_, 0, priority_, ring_buf_, ring_buf_alloc_bytes_, NULL);
    assert(err == HSAKMT_STATUS_SUCCESS && "hsaKmtUpdateQueue failed.");
-@@ -829,14 +1443,41 @@ void AqlQueue::Suspend() {
+@@ -829,14 +1881,42 @@ void AqlQueue::Suspend() {
  void AqlQueue::Resume() {
    if (suspended_) {
      suspended_ = false;
@@ -974,6 +1540,7 @@ index 4191470..403818b 100644
 +            fprintf(stderr, "softaql: timed out draining PM4 queue during destroy\n");
 +            break;
 +          }
++          SoftWatchdogPoll("destroy drain");
 +          os::YieldThread();
 +        }
 +      }
@@ -985,7 +1552,7 @@ index 4191470..403818b 100644
      auto err = hsaKmtDestroyQueue(queue_id_);
      assert(err == HSAKMT_STATUS_SUCCESS && "hsaKmtDestroyQueue failed.");
      atomic::Fence(std::memory_order_acquire);
-@@ -850,7 +1491,9 @@ hsa_status_t AqlQueue::SetPriority(HSA_QUEUE_PRIORITY priority) {
+@@ -850,7 +1930,9 @@ hsa_status_t AqlQueue::SetPriority(HSA_QUEUE_PRIORITY priority) {
    }
  
    priority_ = priority;
@@ -996,7 +1563,7 @@ index 4191470..403818b 100644
    return (err == HSAKMT_STATUS_SUCCESS ? HSA_STATUS_SUCCESS : HSA_STATUS_ERROR_OUT_OF_RESOURCES);
  }
  
-@@ -1554,7 +2197,25 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1554,7 +2636,25 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
    // Obtain a queue slot for a single AQL packet.
    uint64_t write_idx = queue->AddWriteIndexAcqRel(1);
  
@@ -1022,7 +1589,7 @@ index 4191470..403818b 100644
      os::YieldThread();
    }
  
-@@ -1584,7 +2245,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1584,7 +2684,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
    hsa_signal_t local_signal = {0};
    hsa_status_t err;
  
@@ -1031,7 +1598,7 @@ index 4191470..403818b 100644
      // Construct a set of PM4 to fit inside the AQL packet slot.
      uint32_t slot_dw_idx = 0;
  
-@@ -1623,7 +2284,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1623,7 +2723,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
      rel_mem[4] = 0;
      rel_mem[5] = 0;
      rel_mem[6] = 0;
@@ -1040,7 +1607,7 @@ index 4191470..403818b 100644
      // Construct an AQL packet to jump to the PM4 IB.
      struct amd_aql_pm4_ib {
        uint16_t header;
-@@ -1674,7 +2335,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1674,7 +2774,7 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
    doorbell->StoreRelease(write_idx);
  
    // Wait for the packet to be consumed.
@@ -1049,7 +1616,7 @@ index 4191470..403818b 100644
      // PS4 bring-up: bounded wait with diagnostics instead of spinning forever.
      const char* ps4_to = getenv("PS4_PM4_TIMEOUT_MS");
      uint64_t ps4_limit_ms = ps4_to ? strtoull(ps4_to, nullptr, 0) : 0;
-@@ -1703,9 +2364,35 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
+@@ -1703,9 +2803,35 @@ void AqlQueue::ExecutePM4(uint32_t* cmd_data, size_t cmd_size_b, hsa_fence_scope
      if (in_signal) hsa_signal_store_screlease(*in_signal, 0);
    } else if (!in_signal) {
      // On gfx9 and newer, if in_signal is not provided, we block and wait for own signal
@@ -1088,7 +1655,7 @@ index 4191470..403818b 100644
      err = hsa_signal_destroy(local_signal);
      assert(ret == 0 && err == HSA_STATUS_SUCCESS);
    }
-@@ -2041,6 +2728,7 @@ void AqlQueue::InitScratchSRD() {
+@@ -2041,6 +3167,7 @@ void AqlQueue::InitScratchSRD() {
  }
  
  hsa_status_t AqlQueue::EnableGWS(int gws_slot_count) {
@@ -1097,10 +1664,10 @@ index 4191470..403818b 100644
    auto status = hsaKmtAllocQueueGWS(queue_id_, gws_slot_count, &discard);
    if (status != HSAKMT_STATUS_SUCCESS) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
 diff --git a/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp b/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp
-index d93dbad..9e76575 100644
+index d93dbad..85dde97 100644
 --- a/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp
 +++ b/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp
-@@ -969,7 +969,33 @@ hsa_status_t GpuAgent::PostToolsInit() {
+@@ -969,7 +969,51 @@ hsa_status_t GpuAgent::PostToolsInit() {
    return HSA_STATUS_SUCCESS;
  }
  
@@ -1122,19 +1689,37 @@ index d93dbad..9e76575 100644
 +    return ptr;
 +  return static_cast<const char*>(info.hostBaseAddress) + (p - agent);
 +}
++
++// softaql writes device memory from the CPU.  The destination may be
++// write-combined (HSAKMT_PS4_USWC, or a write-combined pinned host buffer):
++// stores to it can sit in the CPU's write-combining buffers after memcpy or
++// std::fill returns.  The store fence drains them, so the data is in memory
++// before the caller reports the operation complete and the GPU may read it.
++inline void SoftStoreFence() {
++#if defined(__i386__) || defined(__x86_64__)
++  _mm_sfence();
++#else
++  std::atomic_thread_fence(std::memory_order_seq_cst);
++#endif
++}
++
++void SoftCpuCopy(void* dst, const void* src, size_t size) {
++  memcpy(const_cast<void*>(SoftCpuAddress(dst, size)), SoftCpuAddress(src, size), size);
++  SoftStoreFence();
++}
 +}  // namespace
 +
  hsa_status_t GpuAgent::DmaCopy(void* dst, const void* src, size_t size) {
 +  if (AqlQueue::SoftModeEnabled() && isa_->GetMajorVersion() == 7) {
 +    // All PS4 KFD allocations used by this path are host-visible GTT.  The
 +    // gfx7 BlitKernel contains FLAT instructions and must not run in soft mode.
-+    memcpy(const_cast<void*>(SoftCpuAddress(dst, size)), SoftCpuAddress(src, size), size);
++    SoftCpuCopy(dst, src, size);
 +    return HSA_STATUS_SUCCESS;
 +  }
    return blits_[BlitDevToDev]->SubmitLinearCopyCommand(dst, src, size);
  }
  
-@@ -1036,6 +1062,22 @@ hsa_status_t GpuAgent::DmaCopy(void* dst, core::Agent& dst_agent,
+@@ -1036,6 +1080,22 @@ hsa_status_t GpuAgent::DmaCopy(void* dst, core::Agent& dst_agent,
                                 size_t size,
                                 std::vector<core::Signal*>& dep_signals,
                                 core::Signal& out_signal) {
@@ -1149,7 +1734,7 @@ index d93dbad..9e76575 100644
 +      }
 +      if (dependency->LoadAcquire() < 0) return HSA_STATUS_ERROR;
 +    }
-+    memcpy(const_cast<void*>(SoftCpuAddress(dst, size)), SoftCpuAddress(src, size), size);
++    SoftCpuCopy(dst, src, size);
 +    out_signal.AddRelaxed(-1);
 +    return HSA_STATUS_SUCCESS;
 +  }
@@ -1157,7 +1742,7 @@ index d93dbad..9e76575 100644
    // Recommended SDMA engine copies only have gang factor 1
    uint32_t rec_sdma_eng = ffs(rec_sdma_eng_id_peers_info_[dst_agent.public_handle().handle]);
  
-@@ -1135,6 +1177,9 @@ hsa_status_t GpuAgent::DmaCopyOnEngine(void* dst, core::Agent& dst_agent,
+@@ -1135,6 +1195,9 @@ hsa_status_t GpuAgent::DmaCopyOnEngine(void* dst, core::Agent& dst_agent,
                                 core::Signal& out_signal,
                                 int engine_offset,
                                 bool force_copy_on_sdma) {
@@ -1167,7 +1752,7 @@ index d93dbad..9e76575 100644
    // At this point it is guaranteed that one of
    // the two devices is a GPU, potentially both
    assert(((src_agent.device_type() == core::Agent::kAmdGpuDevice) ||
-@@ -1260,6 +1305,10 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
+@@ -1260,6 +1323,10 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
                                     const hsa_dim3_t* range, hsa_amd_copy_direction_t dir,
                                     std::vector<core::Signal*>& dep_signals,
                                     core::Signal& out_signal) {
@@ -1178,19 +1763,20 @@ index d93dbad..9e76575 100644
    if (isa_->GetMajorVersion() < 9) return HSA_STATUS_ERROR_INVALID_AGENT;
  
    SetCopyRequestRefCount(true);
-@@ -1285,6 +1334,11 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
+@@ -1285,6 +1352,12 @@ hsa_status_t GpuAgent::DmaCopyRect(const hsa_pitched_ptr_t* dst, const hsa_dim3_
  }
  
  hsa_status_t GpuAgent::DmaFill(void* ptr, uint32_t value, size_t count) {
 +  if (AqlQueue::SoftModeEnabled() && isa_->GetMajorVersion() == 7) {
 +    uint32_t* words = reinterpret_cast<uint32_t*>(ptr);
 +    std::fill(words, words + count, value);
++    SoftStoreFence();
 +    return HSA_STATUS_SUCCESS;
 +  }
    return blits_[BlitDevToDev]->SubmitLinearFillCommand(ptr, value, count);
  }
  
-@@ -1671,6 +1725,8 @@ hsa_status_t GpuAgent::QueueCreate(size_t size, hsa_queue_type32_t queue_type,
+@@ -1671,6 +1744,8 @@ hsa_status_t GpuAgent::QueueCreate(size_t size, hsa_queue_type32_t queue_type,
                                     core::Queue** queue) {
    // Handle GWS queues.
    if (queue_type == HSA_QUEUE_TYPE_COOPERATIVE) {
@@ -1199,7 +1785,7 @@ index d93dbad..9e76575 100644
      ScopedAcquire<KernelMutex> lock(&gws_queue_.lock_);
      auto ret = (*gws_queue_.queue_).get();
      if (ret != nullptr) {
-@@ -2282,6 +2338,16 @@ void GpuAgent::BindTrapHandler() {
+@@ -2282,6 +2357,16 @@ void GpuAgent::BindTrapHandler() {
  }
  
  void GpuAgent::InvalidateCodeCaches(void *ptr, size_t size) {
@@ -1216,8 +1802,67 @@ index d93dbad..9e76575 100644
    // Check for microcode cache invalidation support.
    // This is deprecated in later microcode builds.
    if (isa_->GetMajorVersion() == 7) {
+diff --git a/runtime/hsa-runtime/core/runtime/amd_loader_context.cpp b/runtime/hsa-runtime/core/runtime/amd_loader_context.cpp
+index d4c950d..1c55f57 100644
+--- a/runtime/hsa-runtime/core/runtime/amd_loader_context.cpp
++++ b/runtime/hsa-runtime/core/runtime/amd_loader_context.cpp
+@@ -46,6 +46,7 @@
+ #include <cassert>
+ #include <cstring>
+ 
++#include "core/inc/amd_aql_queue.h"
+ #include "core/inc/amd_gpu_agent.h"
+ #include "core/inc/amd_memory_region.h"
+ #include "core/util/os.h"
+@@ -499,7 +500,9 @@ bool LoaderContext::SegmentCopy(amdgpu_hsa_elf_segment_t segment, // not used.
+                                 size_t size)
+ {
+   assert(nullptr != dst);
+-  return ((SegmentMemory*)dst)->Copy(offset, src, size);
++  const bool copied = ((SegmentMemory*)dst)->Copy(offset, src, size);
++  AMD::AqlQueue::SoftNoteCodeChange();
++  return copied;
+ }
+ 
+ void LoaderContext::SegmentFree(amdgpu_hsa_elf_segment_t segment, // not used.
+@@ -512,6 +515,7 @@ void LoaderContext::SegmentFree(amdgpu_hsa_elf_segment_t segment, // not used.
+   mem->Free();
+   delete mem;
+   mem = nullptr;
++  AMD::AqlQueue::SoftNoteCodeChange();
+ }
+ 
+ void* LoaderContext::SegmentAddress(amdgpu_hsa_elf_segment_t segment, // not used.
+@@ -538,7 +542,9 @@ bool LoaderContext::SegmentFreeze(amdgpu_hsa_elf_segment_t segment, // not used.
+                                   size_t size)                      // not used.
+ {
+   assert(nullptr != seg);
+-  return ((SegmentMemory*)seg)->Freeze();
++  const bool frozen = ((SegmentMemory*)seg)->Freeze();
++  AMD::AqlQueue::SoftNoteCodeChange();
++  return frozen;
+ }
+ 
+ bool LoaderContext::ImageExtensionSupported() {
+diff --git a/runtime/hsa-runtime/core/runtime/default_signal.cpp b/runtime/hsa-runtime/core/runtime/default_signal.cpp
+index f8fe0fd..a8c59c6 100644
+--- a/runtime/hsa-runtime/core/runtime/default_signal.cpp
++++ b/runtime/hsa-runtime/core/runtime/default_signal.cpp
+@@ -67,10 +67,12 @@ hsa_signal_value_t BusyWaitSignal::LoadAcquire() {
+ }
+ 
+ void BusyWaitSignal::StoreRelaxed(hsa_signal_value_t value) {
++  AMD::SoftAqlSignalStored(&signal_);
+   atomic::Store(&signal_.value, int64_t(value), std::memory_order_relaxed);
+ }
+ 
+ void BusyWaitSignal::StoreRelease(hsa_signal_value_t value) {
++  AMD::SoftAqlSignalStored(&signal_);
+   atomic::Store(&signal_.value, int64_t(value), std::memory_order_release);
+ }
+ 
 diff --git a/runtime/hsa-runtime/core/runtime/interrupt_signal.cpp b/runtime/hsa-runtime/core/runtime/interrupt_signal.cpp
-index 82c09e6..2fd53fe 100644
+index 82c09e6..ddfcc68 100644
 --- a/runtime/hsa-runtime/core/runtime/interrupt_signal.cpp
 +++ b/runtime/hsa-runtime/core/runtime/interrupt_signal.cpp
 @@ -41,6 +41,7 @@
@@ -1228,7 +1873,21 @@ index 82c09e6..2fd53fe 100644
  #include "core/inc/runtime.h"
  #include "core/util/locks.h"
  
-@@ -193,6 +194,7 @@ hsa_signal_value_t InterruptSignal::WaitRelaxed(hsa_signal_condition_t condition
+@@ -126,11 +127,13 @@ hsa_signal_value_t InterruptSignal::LoadAcquire() {
+ }
+ 
+ void InterruptSignal::StoreRelaxed(hsa_signal_value_t value) {
++  AMD::SoftAqlSignalStored(&signal_);
+   atomic::Store(&signal_.value, int64_t(value), std::memory_order_relaxed);
+   SetEvent();
+ }
+ 
+ void InterruptSignal::StoreRelease(hsa_signal_value_t value) {
++  AMD::SoftAqlSignalStored(&signal_);
+   atomic::Store(&signal_.value, int64_t(value), std::memory_order_release);
+   SetEvent();
+ }
+@@ -193,6 +196,7 @@ hsa_signal_value_t InterruptSignal::WaitRelaxed(hsa_signal_condition_t condition
        static_cast<uint32_t>(std::min<uint64_t>(remaining_ms, 0xFFFFFFFEUL)),
        static_cast<uint32_t>(signal_abort_timeout ? signal_abort_timeout * 1000 : 0xFFFFFFFFUL)
      );
@@ -1258,7 +1917,7 @@ index 124fc14..962d3c5 100644
      unique_evts = uint32_t(end - &hsa_events[0]);
      hsaKmtWaitOnMultipleEvents_Ext(&hsa_events[0], unique_evts, false, wait_ms, &event_age[0]);
 diff --git a/runtime/hsa-runtime/core/runtime/signal.cpp b/runtime/hsa-runtime/core/runtime/signal.cpp
-index 69b916b..c61eec9 100644
+index 69b916b..7c4a35f 100644
 --- a/runtime/hsa-runtime/core/runtime/signal.cpp
 +++ b/runtime/hsa-runtime/core/runtime/signal.cpp
 @@ -44,6 +44,7 @@
@@ -1269,7 +1928,16 @@ index 69b916b..c61eec9 100644
  
  #include <algorithm>
  #include <numeric>
-@@ -320,6 +321,7 @@ uint32_t Signal::WaitMultiple(uint32_t signal_count, const hsa_signal_t* hsa_sig
+@@ -173,6 +174,8 @@ void Signal::Release() {
+ }
+ 
+ Signal::~Signal() {
++  // The address can be handed out again for a new signal.
++  AMD::SoftAqlSignalStored(&signal_);
+   signal_.kind = AMD_SIGNAL_KIND_INVALID;
+   if (refcount_ == 1 && isIPC()) {
+     refcount_ = 0;
+@@ -320,6 +323,7 @@ uint32_t Signal::WaitMultiple(uint32_t signal_count, const hsa_signal_t* hsa_sig
      uint64_t ct=timer::duration_cast<std::chrono::milliseconds>(
        time_remaining).count();
      wait_ms = (ct>0xFFFFFFFEu) ? 0xFFFFFFFEu : ct;
@@ -1277,7 +1945,7 @@ index 69b916b..c61eec9 100644
      hsaKmtWaitOnMultipleEvents_Ext(evts, unique_evts, wait_on_all, wait_ms, event_age);
    }
  }
-@@ -425,7 +427,8 @@ uint32_t Signal::WaitAnyExceptions(uint32_t signal_count, const hsa_signal_t* hs
+@@ -425,7 +429,8 @@ uint32_t Signal::WaitAnyExceptions(uint32_t signal_count, const hsa_signal_t* hs
        }
      }
  

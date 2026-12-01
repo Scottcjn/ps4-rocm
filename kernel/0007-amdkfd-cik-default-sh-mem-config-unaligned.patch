@@ -1,0 +1,34 @@
+diff --git a/drivers/gpu/drm/amd/amdkfd/kfd_device_queue_manager_cik.c b/drivers/gpu/drm/amd/amdkfd/kfd_device_queue_manager_cik.c
+index 0508ef5a4..83ca8aa50 100644
+--- a/drivers/gpu/drm/amd/amdkfd/kfd_device_queue_manager_cik.c
++++ b/drivers/gpu/drm/amd/amdkfd/kfd_device_queue_manager_cik.c
+@@ -153,6 +153,29 @@ static bool set_cache_memory_policy_cik(struct device_queue_manager *dqm,
+ static int update_qpd_cik(struct device_queue_manager *dqm,
+ 			  struct qcm_process_device *qpd)
+ {
++	/*
++	 * ps4: qpd->sh_mem_config is only filled by
++	 * set_cache_memory_policy_cik(), i.e. by AMDKFD_IOC_SET_MEMORY_POLICY,
++	 * and user space (ROCr/libhsakmt) issues that ioctl for Kaveri only.
++	 * Every other gfx7 process kept 0 here, and allocate_vmid() ->
++	 * program_sh_mem_settings() then wrote 0 over the value amdgpu set up
++	 * for the KFD VMIDs (gfx_v7_0_init_compute_vmid): ALIGNMENT_MODE 0 =
++	 * DWORD, where the shader core drops the low two address bits of a
++	 * dword load/store without a fault. The amdhsa ABI (and clang's
++	 * +unaligned-access-mode default) expects UNALIGNED.
++	 *
++	 * Same idea as update_qpd_v9(): default the register only if nobody
++	 * configured it. Only ALIGNMENT_MODE changes. DEFAULT_MTYPE,
++	 * APE1_MTYPE, PTR32, the APE1 range and SH_MEM_BASES keep the values
++	 * these processes have always run with (all 0), so the memory path
++	 * measured on the PS4 stays the same. A process that calls
++	 * SET_MEMORY_POLICY first has a non-zero config (it always sets
++	 * UNALIGNED) and is left alone.
++	 */
++	if (qpd->sh_mem_config == 0)
++		qpd->sh_mem_config =
++			ALIGNMENT_MODE(SH_MEM_ALIGNMENT_MODE_UNALIGNED);
++
+ 	return 0;
+ }
+ 
