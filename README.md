@@ -4,14 +4,18 @@ Run AI models on the PS4's GPU under Linux. The work has three parts:
 
 1. **ROCm / KFD** for the PS4 GPUs (Liverpool = PS4/Slim, Gladius = PS4 Pro). As far as we can find, this is the first public attempt.
 2. **Vulkan (Mesa RADV) fixes** so that llama.cpp and other Vulkan compute stops hanging the GPU.
-3. **Cluster tooling**: repeatable installers that turn any jailbroken PS4 running Linux into an inference node. A PS4 Pro acts as the head node.
+3. **Cluster tooling**: repeatable installers that turn any PS4 already running Linux into an inference node. A PS4 Pro acts as the head node.
 
-> Status (2026-11-25):
+> Status (2026-12-01):
 > - **KFD boots on a PS4 Pro.** `/dev/kfd` is up and the GPU is listed as gfx701 with 36 CUs.
-> - **llama.cpp runs on the PS4 Pro GPU** through a patched Mesa RADV: MUL_MAT 2636/2636. With `GGML_VK_PREFER_HOST_MEMORY=1`, which avoids
->   the PS4's slow coherent memory path, generation is **73 tok/s (Qwen3 0.6B) / 20.5 tok/s (Qwen3 4B)**.
-> - **pm4bridge** runs clang kernels on KFD PM4 queues, reaching 167 GB/s GPU reads from write-combined memory.
-> - **Next:** ROCm 6.4.4 user space. See [docs/FINDINGS.md](docs/FINDINGS.md).
+> - **ROCm's HSA runtime and HIP run on the PS4.** ROCr dispatches through an emulated AQL layer over KFD PM4 queues
+>   (`softaql`), and CLR 6.4.4 runs HIP on top of it. First full HIP decode: **Qwen3-4B Q4_0 at 23.5 tok/s**, token-exact
+>   against an fp32 CPU reference (64 tokens, 0 mismatches). It is a working stack, not yet a speed win: Vulkan's lean shader
+>   does 33.7 tok/s on the same file.
+> - **llama.cpp on Vulkan** (patched Mesa RADV): Qwen3 0.6B 107 tok/s, Qwen3-4B Q4_0 33.7 tok/s, Bonsai-2 9B 20.1 tok/s.
+> - **Two KFD fixes for gfx7:** queues lost their doorbell after evict/restore (`kernel/0006`, verified on one eviction),
+>   and KFD never set SH_MEM_CONFIG, leaving unaligned loads in DWORD mode (`kernel/0007`, built, not booted yet).
+> - **Next:** boot the 0007 kernel, then fuse the HIP decoder (543 launches/token today). See [docs/FINDINGS.md](docs/FINDINGS.md).
 
 ## Key finding: FLAT memory instructions hang the PS4 GPU
 
